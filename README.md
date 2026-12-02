@@ -49,11 +49,11 @@ cd cellframe-node
 ```bash
 git submodule update --init --recursive
 ##### Install from local package
-If everyting went well you should be able to find the following file in your build folder ```cellframe-node-5.7-Debian-...-amd64.deb``` (the exact name depends on your distribution and build date).
+If everyting went well you should be able to find the following file in your build folder ```cellframe-node-5.8-Debian-...-amd64.deb``` (the exact name depends on your distribution and build date).
 
 Please use ```dpkg``` command to install it:
 ```
-sudo dpkg -i ./cellframe-node-5.7-Debian-...-amd64.deb
+sudo dpkg -i ./cellframe-node-5.8-Debian-...-amd64.deb
 ```
 
 ### Сборка и запуск из дерева сборки
