@@ -40,8 +40,24 @@ consensus rules by decree, at a block height, when the whole fleet is ready.
   double spends, 18,565 deferred-replay datums, 123 force-accept datums;
   KelVPN - 2,034 deferred-replay and 2,034 force-accept datums;
   `legacy_5_7_mode=true` in both networks.
-- **Build**: a Debian 13 (trixie) builder image and a separate Debian 11
-  (bullseye) builder for nodes that cannot run trixie binaries.
+- **RPC reply cache** (cellframe-sdk): a universal serialized-response cache
+  for block dump, wallet outputs/tx history and the DEX orderbook/ohlc/volume
+  queries, with chain-event and address-scoped invalidation and O(1) block
+  number seeks; configuration in `[rpc-server]`, disabled with the RPC server.
+- **Chain cache CLI management** (cellframe-sdk):
+  `chain cache { show | verify | save | drop state|datums|rpc | rebuild }`
+  behind `[chain_cache] allow_management`.
+- **Wallet cache overhaul** (cellframe-sdk): one coalesced bulk pass per
+  network load instead of a thread per address (a stuck "bulk in progress"
+  marker is fixed), index-based address fills instead of full scans, no
+  warming backlog after a snapshot restart, and history iteration safe
+  against cache mutation.
+- **Local state store** (cellframe-sdk): shared-wallet state and the DEX
+  order books / history journal left the GlobalDB for the chain-state cache;
+  the DEX journal survives restarts.
+- **Build**: a Debian 13 (trixie) builder image, a separate Debian 11
+  (bullseye) builder for nodes that cannot run trixie binaries, and the
+  diagtool build target in the CI pipeline.
 
 ### Changed
 
@@ -72,18 +88,44 @@ consensus rules by decree, at a block height, when the whole fleet is ready.
   wallet-cache fills from the ledger index, snapshot-persisted service state
   instead of load-end replays, the recursion-safe chain rwlock, and the
   arbitrage/m-token security closures.
+- The GlobalDB ledger cache is no longer the load path's state source (the
+  snapshot cache is); the GDB cache path stays as a compatibility fallback
+  and no longer hangs the loader on a failed group read.
+- Network reloads run on a timer (the CLI answer survives the restart), one
+  reload per network at a time.
 
 ### Fixed
 
 - The main-chain sync deadlock (chain rwlock recursion, double unlock in the
   block find path).
 - Arbitrage auth bypass and unbacked m-token mint paths; policy rules 0x8,
-  0xB and 0xD enforced; cert-only arbitrage claim path ported.
+  0xB and 0xD enforced; cert-only arbitrage claim path ported; UTXO blocklist
+  regression pair and an out_idx bounds test added.
+- ESBOCS intake hardening: block metadata and messages bounds-checked,
+  submitter/replay bypasses closed, committee signing rights enforced.
+- Wallet files: salted iterated KDF (format v3), 0600 file mode, no empty
+  passwords.
+- Memory safety: use-after-free in reply caches, a double free in the ledger
+  cache buffers, an out-of-bounds free in `dap_ledger_tx_remove`
+  (SIGSEGV in `__libc_free`), a NULL net deref in `wallet outputs -addr`,
+  NULL checks for peer-supplied chain ids, TSD payload validation.
 - A stake approval is reverted only when applied; anchor state persists;
   stake weights are recomputed after a snapshot restore.
 - Snapshot refusals for a payload past the file end, truncated payloads and
-  snapshots that would lose token declarations.
+  snapshots that would lose token declarations; cache-restored transactions
+  that no chain contains are dropped at load end.
 - Portability: MinGW/Windows, 32-bit Android, gcc/clang builds.
+
+### Review notes
+
+- The 5.8 SDK pins are a **superset** of the pins the 5.7 line uses: every
+  SDK fix that landed on the 5.7 side (wallet-cache hotfixes, the GIL
+  deadlock fix, the UAF batch) is an ancestor of the 5.8 pins. The 5.7 line
+  retains nothing SDK-side that 5.8 lacks.
+- The only node-side change that exists in `master` but not in the 5.8 tree
+  is the historical root-authorized-addrs update of
+  `dist/etc/network/Backbone/chain-0.cfg`; the 5.8 dist already carries the
+  same final list.
 
 ## Cellframe-node [3.5-12] - 2020-07-31 
 ### Fixed 
