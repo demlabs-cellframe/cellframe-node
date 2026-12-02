@@ -1,131 +1,140 @@
 ## Cellframe-node [5.8-21] - 2026-12-03
 
-The 5.8 line ("consensus-era line", branched off develop, formerly the 5.8
-release line) against the 5.7 line that continues in `master`. Its core goal:
-**a 5.8 node replays the whole 5.7 history to the same ledger the 5.7 fleet
-reached live** - the union ledger - and then moves the network to the strict
-consensus rules by decree, at a block height, when the whole fleet is ready.
+The 5.8 release follows one rule: **a node must reproduce the history the 5.7
+network actually built**, then move the whole network to stricter consensus
+rules at a planned moment. Every balance a 5.7 node credited stays credited
+after the upgrade; nothing the network never accepted is invented. On top of
+that, restarts no longer re-read the whole chain, and the consensus mistakes
+reported by operators are fixed.
 
 ### Added
 
-- **Union ledger** (cellframe-sdk): `accept_double_spend_list` (grandfathered
-  double spends the 5.7 fleet credited), `replay_retry_list` (deferred replay
-  of children rejected before their parents - applied in dependency rounds
-  after the walk), `hard_accept_list` (per-chain force-accept of datums the
-  network credited but local rules rejected). Replay failures are classified:
-  "our loss" vs "chain-wide verdict"; only the first arms the snapshot anchor
-  holdback.
-- **Ledger snapshot cache** (cellframe-sdk): a flat-file dump of the ledger
-  state (transaction cache with spent-outs and every balance) anchored to a
-  chain position, with a versioned section registry that persists the service
-  state (esbocs, net_params, stake, anchors, decrees, tokens, wallet, dex,
-  policy) and the block index - no GlobalDB interaction, so a full replay
-  cannot overflow the node's GDB limit. A complete snapshot restores the
-  ledger as a state; the service-side replay of restored transactions is
-  skipped (`snapshot_full_apply`).
-- **Chain-state index and no-scan start** (cellframe-sdk): persistent sidecar
-  with continuity validation, thin block-cache entries, lazy datum attach, a
-  DAG event index with the same guarantees.
-- **Fork compaction**: `block compact -net <net> -chain <chain>` schedules an
-  offline rewrite of the cell file (main branch by height over the prev-graph
-  + atoms carrying union-list datums) that runs on the next start before the
-  loader threads exist; the original is kept as `0.dchaincell.precompact`,
-  the chain state and ledger snapshot are rebuilt from the compacted file.
-- **Consensus era switch** (cellframe-sdk): `[esbocs] legacy_5_7_mode` keeps
-  the 5.7 acceptance rules during the transition; the `consensus_version`
-  decree (with `-activate_in <interval>` or `-activate_block <height>`)
-  switches the network to the strict rules at a block height. `esbocs_state`
-  v3 persists the version, its boundary and the activation height.
-- **Union lists shipped in the dist configs**: Backbone - 24 grandfathered
-  double spends, 18,565 deferred-replay datums, 123 force-accept datums;
-  KelVPN - 2,034 deferred-replay and 2,034 force-accept datums;
-  `legacy_5_7_mode=true` in both networks.
-- **RPC reply cache** (cellframe-sdk): a universal serialized-response cache
-  for block dump, wallet outputs/tx history and the DEX orderbook/ohlc/volume
-  queries, with chain-event and address-scoped invalidation and O(1) block
-  number seeks; configuration in `[rpc-server]`, disabled with the RPC server.
-- **Chain cache CLI management** (cellframe-sdk):
-  `chain cache { show | verify | save | drop state|datums|rpc | rebuild }`
-  behind `[chain_cache] allow_management`.
-- **Wallet cache overhaul** (cellframe-sdk): one coalesced bulk pass per
-  network load instead of a thread per address (a stuck "bulk in progress"
-  marker is fixed), index-based address fills instead of full scans, no
-  warming backlog after a snapshot restart, and history iteration safe
-  against cache mutation.
-- **Local state store** (cellframe-sdk): shared-wallet state and the DEX
-  order books / history journal left the GlobalDB for the chain-state cache;
-  the DEX journal survives restarts.
-- **Build**: a Debian 13 (trixie) builder image, a separate Debian 11
-  (bullseye) builder for nodes that cannot run trixie binaries, and the
-  diagtool build target in the CI pipeline.
+**A ledger that matches the live fleet**
+
+- Three configuration lists close the gap between what 5.7 nodes processed
+  live and what a strict replay of the same chain produces:
+  `accept_double_spend_list` (historical double spends, credited without a
+  second deduction), `replay_retry_list` (transactions rejected only because
+  their parent appeared later in the chain file — applied again after the
+  main replay, children after parents), and `hard_accept_list` (transactions
+  the network credited while local sum rules rejected them).
+- Every replay rejection is classified: either this ledger lost something, or
+  the whole network shares the verdict. Only the first pauses snapshot
+  saving; the second is reported and does not freeze the node.
+- Optional replay order merging makes a from-scratch replay reproducible and
+  attributable to blocks.
+
+**Fast, reproducible restarts**
+
+- **Ledger snapshot cache**: the ledger state — transactions with spent
+  outputs and every balance — is saved to a flat file anchored to a chain
+  position, restored before the scan, and never routed through GlobalDB, so a
+  full replay cannot overflow the node's database limit.
+- Service state travels with the snapshot: consensus parameters, stake
+  registry, anchor rollbacks, decree approvals, tokens, wallet outputs,
+  DEX governance, policy, poll votes, emission marks. A snapshot that failed
+  to restore any section degrades to a normal replay instead of losing data.
+- **No-scan startup**: a persistent chain index (and the block index inside
+  the snapshot) lets a node resume from the chain tail instead of walking
+  the whole cell file; block bodies stay on disk until needed. DAG chains
+  get a persistent event index with the same guarantees.
+
+**Fork compaction**
+
+- `block compact -net <net> -chain <chain>` schedules an offline rewrite of a
+  chain's cell file: the main branch and every block carrying a
+  union-list transaction are kept, the original stays as a backup, and the
+  node rebuilds its index and ledger from the compacted file on that same
+  start.
+
+**Consensus rules switch by decree**
+
+- `[esbocs] legacy_5_7_mode` keeps the 5.7 acceptance rules while the network
+  is mixed. The `consensus_version` decree, with `-activate_in` or
+  `-activate_block`, switches to the strict rules at one block height for the
+  whole network. The consensus state (version, boundary, height) persists
+  across restarts, and the switch is one-way.
+
+**The union lists ship with the configs**
+
+- Backbone: 25 grandfathered double spends, 18,566 deferred-replay
+  transactions, 124 force-accept transactions.
+- KelVPN: 2,035 deferred-replay and 2,035 force-accept transactions.
+- `legacy_5_7_mode=true` in both networks.
+
+**Monitoring and remote access**
+
+- A serialized-response cache for the heavy RPC queries (block dumps, wallet
+  outputs, transaction history, DEX order books and price history), with
+  chain-event and address-scoped invalidation.
+- `chain cache show | verify | save | drop | rebuild` for the chain index,
+  with destructive verbs behind an explicit management permission.
+- The `version` command is always available, even to restricted callers: a
+  node's self-identification is what monitoring tooling reads.
+- The command-line socket keeps the historical world-accessible permissions,
+  because monitoring tools run as root with a reduced capability set and
+  could not connect to an owner-only socket.
+
+**Build and packaging**
+
+- Debian 13 (trixie) build image and a separate Debian 11 (bullseye) image
+  for nodes that cannot run trixie binaries; the diagnostic tool is built by
+  the pipeline.
 
 ### Changed
 
-- **Kicked validators can be lifted again**: in legacy mode the peers accept
-  `START_SYNC` from a delegated-but-inactive key (the 5.7 rule), so the miss
-  counter drops and the LIFT directive is reachable - a routine 10-25 min
-  reload no longer costs the full 72 h penalty; inactive keys stay out of
-  candidate selection.
-- **The reward time-gap cap does not judge history**: blocks that predate the
-  cap are accepted as 5.7 accepted them.
-- **Blocklist reading for the 5.7 era** (`[ledger] blocklist_zero_era_blocks`):
-  entries with a zero activation time judge history the way the 5.7 fleet did.
-- `min_validators_count`, the in/out sum check and the voting index rule are
-  era-dependent - they bind from the era that introduced them.
-- **CLI server**: `allowed_cmd` (with the `allowed-cmd` fallback), unix-socket
-  peer-uid trust, rate limiting with trusted reverse proxies, and `version`
-  always answering regardless of the allow-list (monitoring tooling reads it
-  with a bounded capability set).
-- The CLI unix socket stays at the historical 777 permissions, as the 5.7
-  fleet had (a 660 socket broke root-run monitoring that lacks
-  `CAP_DAC_OVERRIDE`).
-- **dap-sdk** (sum): standalone HTTP JSON-RPC service, token-bucket rate
-  limits and ban list, hardened global-db (DBI lock, MDBX size semantics,
-  storage latch, signed raw writes), strict Content-Length parsing,
-  TLS-verified outbound peers, owner-only key material, KEX caps and
-  bounds-checked sign parsing.
-- **cellframe-sdk** (sum): thin caches and transient body parsing everywhere,
-  wallet-cache fills from the ledger index, snapshot-persisted service state
-  instead of load-end replays, the recursion-safe chain rwlock, and the
-  arbitrage/m-token security closures.
-- The GlobalDB ledger cache is no longer the load path's state source (the
-  snapshot cache is); the GDB cache path stays as a compatibility fallback
-  and no longer hangs the loader on a failed group read.
-- Network reloads run on a timer (the CLI answer survives the restart), one
-  reload per network at a time.
+- **Kicked validators can be lifted again.** In the transition mode, peers
+  accept the "I am synced" message from a validator whose stake is delegated
+  but marked inactive — exactly the 5.7 rule. Its missed-round counter falls
+  again and the lift is issued, so a routine restart no longer costs the full
+  three-day penalty. Inactive keys still do not take part in block
+  production.
+- **The reward time-gap cap does not judge history**: blocks created before
+  the cap existed are accepted the way 5.7 accepted them.
+- **The block list reads the 5.7 way for the transition era**
+  (`blocklist_zero_era_blocks`): entries without an activation time judge
+  history as the 5.7 fleet read them.
+- **Rules tied to their era**: the minimum validator count, the input/output
+  sum check and the voting index rule apply from the era that introduced
+  them, never retroactively.
+- **The database ledger cache steps back** to a compatibility fallback; the
+  snapshot cache is the load path's state source. The fallback no longer
+  hangs the loader on a failed read and survives a full disk.
+- **The wallet cache works in one coalesced pass** per network load instead
+  of a thread per address, fills unspent outputs from the ledger index
+  instead of a full scan, and no longer restarts a full pass after a
+  snapshot restore.
+- **Command-line and HTTP access** gained rate limiting with reverse-proxy
+  awareness, a ban list, strict `Content-Length` parsing, a standalone HTTP
+  JSON-RPC service and safer crypto defaults (TLS verification, owner-only
+  key material).
+- **Network reloads are orderly**: one at a time, on a timer.
 
 ### Fixed
 
-- The main-chain sync deadlock (chain rwlock recursion, double unlock in the
-  block find path).
-- Arbitrage auth bypass and unbacked m-token mint paths; policy rules 0x8,
-  0xB and 0xD enforced; cert-only arbitrage claim path ported; UTXO blocklist
-  regression pair and an out_idx bounds test added.
-- ESBOCS intake hardening: block metadata and messages bounds-checked,
-  submitter/replay bypasses closed, committee signing rights enforced.
-- Wallet files: salted iterated KDF (format v3), 0600 file mode, no empty
-  passwords.
-- Memory safety: use-after-free in reply caches, a double free in the ledger
-  cache buffers, an out-of-bounds free in `dap_ledger_tx_remove`
-  (SIGSEGV in `__libc_free`), a NULL net deref in `wallet outputs -addr`,
-  NULL checks for peer-supplied chain ids, TSD payload validation.
-- A stake approval is reverted only when applied; anchor state persists;
-  stake weights are recomputed after a snapshot restore.
-- Snapshot refusals for a payload past the file end, truncated payloads and
-  snapshots that would lose token declarations; cache-restored transactions
-  that no chain contains are dropped at load end.
-- Portability: MinGW/Windows, 32-bit Android, gcc/clang builds.
+- **Consensus and ledger**: a kicked validator can be lifted; the blocklist
+  reads 5.7-style in the transition era; the reward cap is era-gated; the
+  strict-era sum and voting rules no longer judge history.
+- **Deadlocks and crashes**: the chain lock is recursion-safe (a nested
+  acquisition used to wedge the main sync), a double unlock in the block
+  search path is gone, and several memory errors are fixed (use-after-free in
+  reply caches, a double free in the ledger cache, an out-of-bounds free in
+  transaction removal, a null dereference in `wallet outputs`).
+- **Security**: the arbitrage authorization bypass and unbacked m-token mint
+  paths are closed, three policy rules are enforced, consensus message
+  intake is bounds-checked, and wallet files move to a salted iterated key
+  derivation, owner-only permissions and no empty passwords.
+- **Integrity**: transactions restored from a cache but absent from every
+  chain are dropped at load end; snapshots with a broken payload or a loss of
+  token declarations are refused; load finalization is idempotent.
+- **Portability**: Windows/MinGW, 32-bit Android and gcc/clang build fixes.
 
-### Review notes
+### Notes
 
-- The 5.8 SDK pins are a **superset** of the pins the 5.7 line uses: every
-  SDK fix that landed on the 5.7 side (wallet-cache hotfixes, the GIL
-  deadlock fix, the UAF batch) is an ancestor of the 5.8 pins. The 5.7 line
-  retains nothing SDK-side that 5.8 lacks.
-- The only node-side change that exists in `master` but not in the 5.8 tree
-  is the historical root-authorized-addrs update of
-  `dist/etc/network/Backbone/chain-0.cfg`; the 5.8 dist already carries the
-  same final list.
+- The 5.8 SDKs contain every fix the 5.7 line received after the split;
+  the 5.7 line carries nothing that 5.8 lacks.
+- The 5.7 line's root-authorized node list already exists in the 5.8
+  configuration in its final form.
 
 ## Cellframe-node [3.5-12] - 2020-07-31 
 ### Fixed 
