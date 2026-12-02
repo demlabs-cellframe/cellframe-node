@@ -32,6 +32,13 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <getopt.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <sys/resource.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+#endif
 #include <signal.h>
 #include <errno.h>
 #include <unistd.h>
@@ -165,7 +172,22 @@ int main( int argc, const char **argv )
 {
     if ( argv[1] && !dap_strcmp("-version", argv[1]) )
         return printf("%s\n", dap_node_version()), 0;
-        
+
+    // Private-by-default file creation (wallets/certs/keys live in var/lib)
+    // and no core dumps: a dump would contain every loaded private key and
+    // the cached wallet passwords. Release builds only — the asan/tsan/debug
+    // variants keep dumps for crash triage.
+#ifndef DAP_DEBUG
+    umask(0077);
+#if defined(DAP_OS_UNIX) && !defined(_WIN32)
+    struct rlimit l_nocore = { 0, 0 };
+    setrlimit(RLIMIT_CORE, &l_nocore);
+#endif
+#ifdef __linux__
+    prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
+#endif
+
     dap_server_t *l_server = NULL; // DAP Server instance
     bool l_debug_mode = true;
     bool bServerEnabled = false;
@@ -382,6 +404,11 @@ int main( int argc, const char **argv )
         return -71;
     }
 
+    // Before the nets: the ledger snapshot restore (inside dap_chain_net_init)
+    // populates the wallet cache unspent index and needs the [wallets] mode
+    // and the cache lock to be live already.
+    dap_chain_wallet_cache_preinit();
+
     if( dap_chain_net_init() ){
         log_it(L_CRITICAL,"Can't init dap chain network module");
         return -65;
@@ -559,6 +586,14 @@ int main( int argc, const char **argv )
     } else
         log_it( L_INFO, "No enabled server, working in client mode only" );
 
+    // Standalone plain-HTTP JSON-RPC service ([rpc-server]): a listener of its own, next to the
+    // CLI port and the signed /exec_cmd path, for clients that want the command set over plain
+    // HTTP without the encryption/signature handshake. Off unless the config enables it.
+    if (dap_json_rpc_service_init(g_config)) {
+        log_it( L_CRITICAL, "Can't init the HTTP RPC service" );
+        return -13;
+    }
+
 #if defined(DAP_OS_DARWIN) || ( defined(DAP_OS_LINUX) && ! defined (DAP_OS_ANDROID))
     // vpn server
     if(dap_config_get_item_bool_default(g_config, "srv_vpn", "enabled", false)) {
@@ -593,6 +628,9 @@ int main( int argc, const char **argv )
     dap_chain_net_try_online_all();
     rc = dap_events_wait();
     log_it(L_INFO, "Server loop stopped with return code %d", rc);
+    // First thing on shutdown: the module deinit chain below may take seconds
+    // (or stall), and the ledger work since the last periodic save would be lost.
+    dap_chain_net_snapshot_save_all();
     // Deinit modules
 
 //failure:
@@ -607,9 +645,11 @@ int main( int argc, const char **argv )
 #if !DAP_OS_ANDROID
     dap_http_folder_deinit();
 #endif
+    dap_json_rpc_service_deinit();
     dap_http_deinit();
     if (bServerEnabled) dap_server_deinit();
     dap_enc_ks_deinit();
+    dap_chain_mempool_filter_timer_stop();
     dap_chain_node_mempool_autoproc_deinit();
     dap_chain_net_srv_xchange_deinit();
     dap_chain_net_srv_stake_pos_delegate_deinit();
