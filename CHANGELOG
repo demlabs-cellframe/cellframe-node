@@ -74,6 +74,10 @@ reported by operators are fixed.
 - The command-line socket keeps the historical world-accessible permissions,
   because monitoring tools run as root with a reduced capability set and
   could not connect to an owner-only socket.
+- A fresh install without an `allowed_cmd` list keeps the historical open
+  CLI: the option is an operator policy and restricts commands only when it
+  is actually configured. The standalone RPC service keeps its own,
+  separate admission rules and is not affected.
 
 **Build and packaging**
 
