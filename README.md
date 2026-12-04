@@ -37,7 +37,7 @@ The repository uses submodules, so initialize them:
 
 ```bash
 git clone --recurse-submodules \
-  https://github.com/cellframe/cellframe-node.git
+  https://github.com/demlabs-cellframe/cellframe-node.git
 cd cellframe-node
 ```
 
@@ -589,7 +589,7 @@ confirmed.
 - `GET /health` on the CLI port and on the RPC port: 200 when every network is
   online (and, with `wallets_cache=all`, the address index is warm);
   503 with the reason and `Retry-After` otherwise.
-- The [cellframe-node-diagtool](https://github.com/cellframe/cellframe-node-diagtool)
+- The [cellframe-node-diagtool](https://gitlab.demlabs.net/cellframe/cellframe-node-diagtool)
   package feeds node telemetry to the sync dashboard; it reads the local CLI,
   so the node must keep the `version` command and the CLI socket reachable for
   the node user.
