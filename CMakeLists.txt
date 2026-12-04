@@ -277,8 +277,15 @@ if(UNIX)
         SET( CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     endif()
 
+    # The package FILE name uses the CMake-style spelling of the architecture
+    # (x86_64); the control field keeps Debian's dpkg architecture (amd64) -
+    # that is what dpkg validates on install.
+    SET( CPACK_PACKAGE_FILE_ARCH "${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
+    if(CPACK_DEBIAN_PACKAGE_ARCHITECTURE STREQUAL "amd64")
+        SET( CPACK_PACKAGE_FILE_ARCH "x86_64")
+    endif()
     SET( CPACK_DEBIAN_FILE_NAME
-        "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
+        "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CPACK_PACKAGE_FILE_ARCH}.deb")
 
     message("[*] Debian package setup pkgarch=${CPACK_DEBIAN_PACKAGE_ARCHITECTURE} version=${CPACK_PACKAGE_VERSION}")
 
