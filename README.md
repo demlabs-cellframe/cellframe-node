@@ -589,10 +589,6 @@ confirmed.
 - `GET /health` on the CLI port and on the RPC port: 200 when every network is
   online (and, with `wallets_cache=all`, the address index is warm);
   503 with the reason and `Retry-After` otherwise.
-- The [cellframe-node-diagtool](https://gitlab.demlabs.net/cellframe/cellframe-node-diagtool)
-  package feeds node telemetry to the sync dashboard; it reads the local CLI,
-  so the node must keep the `version` command and the CLI socket reachable for
-  the node user.
 - A replay that found the union lists is visible as `Replay retry [chain]: N of
   M applied, K left rejected`; a rejection classified as local loss pauses
   the snapshot anchor and is reported with its block number.
