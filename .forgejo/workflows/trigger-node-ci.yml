@@ -1,0 +1,28 @@
+name: trigger-node-ci
+
+# Every push to a live branch asks cellframe/node-ci to build that branch.
+# The build itself lives in node-ci (runners, publishing); this is the wiring.
+# Put [skip ci] in a commit message to build nothing.
+on:
+  push:
+    branches:
+      - master
+      - develop
+      - release-*
+      - support/*
+      - hotfix/*
+
+jobs:
+  dispatch:
+    runs-on: node-deb12
+    steps:
+      - name: dispatch build in cellframe/node-ci
+        env:
+          CI_TOKEN: ${{ secrets.CI_TRIGGER_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          curl -fsS -o /dev/null -w "node-ci dispatch for ${BRANCH}: HTTP %{http_code}\n" -X POST \
+            -H "Authorization: token ${CI_TOKEN}" -H "Content-Type: application/json" \
+            -d "{\"ref\":\"master\",\"inputs\":{\"build_type\":\"rwd\",\"node_ref\":\"${BRANCH}\",\"publish\":\"true\"}}" \
+            http://10.0.44.7:3100/api/v1/repos/cellframe/node-ci/actions/workflows/build-node.yml/dispatches
+
