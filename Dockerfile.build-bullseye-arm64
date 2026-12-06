@@ -1,6 +1,18 @@
 # arm64 counterpart of Dockerfile.build-bullseye: a bullseye userland builder.
 # Binaries built here run on bullseye, bookworm and trixie alike.
-FROM --platform=linux/arm64 cellframe-bullseye-base:arm64
+# The official multi-arch debian:bullseye is enough (binfmt/qemu provides the
+# arm64 userland); bullseye's archive-only apt is handled below, so no locally
+# built base image is required.
+ARG BASE_IMAGE=debian:bullseye
+FROM --platform=linux/arm64 ${BASE_IMAGE}
+
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list ]; then \
+        sed -i 's|deb.debian.org|archive.debian.org|g; s|security.debian.org|archive.debian.org|g' /etc/apt/sources.list; \
+        sed -i '/bullseye-updates/d' /etc/apt/sources.list; \
+    fi; \
+    echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-valid-until
+
 ARG CMARK=cmake-3.29.6-linux-aarch64.tar.gz
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends dpkg-dev file
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
