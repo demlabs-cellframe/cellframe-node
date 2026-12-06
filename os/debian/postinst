@@ -190,6 +190,14 @@ find ${DAP_PREFIX}/etc/ -type d -exec chmod 755 {} +
 find ${DAP_PREFIX}/etc/ -type f -exec chmod 644 {} +
 chown -R cellframe:cellframe ${DAP_PREFIX}/etc || true
 
+# Runtime and data directories belong to the node user: the service runs as
+# cellframe and cannot write its pid file, logs or chain data otherwise (a
+# fresh install leaves them root-owned and the first start exits with
+# "Can't open file .../cellframe-node.pid for writing").
+mkdir -p ${DAP_PREFIX}/var/run ${DAP_PREFIX}/var/log
+chmod 755 ${DAP_PREFIX}/var/log 2>/dev/null || true
+chown -R cellframe:cellframe ${DAP_PREFIX}/var/run ${DAP_PREFIX}/var/log ${DAP_PREFIX}/var/lib 2>/dev/null || true
+
 echo "[!] Setting up cellframe-node as service"
 $DAP_PREFIX/bin/cellframe-node-config -e service enable
 

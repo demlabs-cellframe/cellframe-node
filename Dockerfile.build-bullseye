@@ -18,10 +18,21 @@
 # Env: BUILD_TESTS=1 (configure with tests, run ctest), RUN_NODE=1 (debug node),
 #      BUILD_TYPE (RelWithDebInfo), BUILDER_UID/BUILDER_GID (chown of /out).
 
-# Debian 13 (trixie) builder; override with --build-arg BASE_IMAGE=<ref> if
-# an older userland is ever needed (e.g. the pinned bookworm image).
-ARG BASE_IMAGE=cellframe-bullseye-base
+# Debian 11 (bullseye, glibc 2.31) builder: the oldest target userland, so one
+# package runs on bullseye, bookworm and trixie alike. bullseye now lives on
+# archive.debian.org, so the apt sources are rewritten before anything is
+# installed - that keeps the official debian:bullseye image usable directly
+# (--build-arg BASE_IMAGE=<ref> still works; the rewrite is a no-op when the
+# sources are already pointed at the archive).
+ARG BASE_IMAGE=debian:bullseye
 FROM ${BASE_IMAGE}
+
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list ]; then \
+        sed -i 's|deb.debian.org|archive.debian.org|g; s|security.debian.org|archive.debian.org|g' /etc/apt/sources.list; \
+        sed -i '/bullseye-updates/d' /etc/apt/sources.list; \
+    fi; \
+    echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-valid-until
 
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
         dpkg-dev file

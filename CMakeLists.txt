@@ -277,8 +277,15 @@ if(UNIX)
         SET( CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     endif()
 
+    # The package FILE name uses the CMake-style spelling of the architecture
+    # (x86_64); the control field keeps Debian's dpkg architecture (amd64) -
+    # that is what dpkg validates on install.
+    SET( CPACK_PACKAGE_FILE_ARCH "${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
+    if(CPACK_DEBIAN_PACKAGE_ARCHITECTURE STREQUAL "amd64")
+        SET( CPACK_PACKAGE_FILE_ARCH "x86_64")
+    endif()
     SET( CPACK_DEBIAN_FILE_NAME
-        "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
+        "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CPACK_PACKAGE_FILE_ARCH}.deb")
 
     message("[*] Debian package setup pkgarch=${CPACK_DEBIAN_PACKAGE_ARCHITECTURE} version=${CPACK_PACKAGE_VERSION}")
 
@@ -406,15 +413,28 @@ if(SUPPORT_PYTHON_PLUGINS)
             # Linux default (x86_64): cpython310.tar.xz is the legacy layout with
             # the payload at the archive root; the standalone pip tarball carries
             # it under python/ - both are handled below.
-            set(PYTHON_URL "https://pub.cellframe.net/3rdparty/python/cpython310.tar.xz"
-                           "${PBS_BASE}/cpython-3.10.19%2B20251010-x86_64-unknown-linux-gnu-install_only.tar.gz")
+            set(PYTHON_URL "${PBS_BASE}/cpython-3.10.19%2B20251010-x86_64-unknown-linux-gnu-install_only.tar.gz"
+                           "https://pub.cellframe.net/3rdparty/python/cpython310.tar.xz")
             if(CPACK_DEBIAN_PACKAGE_ARCHITECTURE STREQUAL "arm64")
-                set(PYTHON_URL "https://pub.cellframe.net/3rdparty/python/cpython-3.10.9%2B20221220-aarch64-unknown-linux-gnu-install_only.tar.gz"
-                               "${PBS_BASE}/cpython-3.10.19%2B20251010-aarch64-unknown-linux-gnu-install_only.tar.gz")
+                set(PYTHON_URL "${PBS_BASE}/cpython-3.10.19%2B20251010-aarch64-unknown-linux-gnu-install_only.tar.gz"
+                               "https://pub.cellframe.net/3rdparty/python/cpython-3.10.9%2B20221220-aarch64-unknown-linux-gnu-install_only.tar.gz")
             elseif(CPACK_DEBIAN_PACKAGE_ARCHITECTURE STREQUAL "armhf")
                 set(PYTHON_URL "https://pub.cellframe.net/3rdparty/python/cpython-3.10.19%2B20251010-armv7-unknown-linux-gnueabihf-install_only.tar.gz"
                                "${PBS_BASE}/cpython-3.10.19%2B20251010-armv7-unknown-linux-gnueabihf-install_only.tar.gz")
             endif()
+        endif()
+        # A host that mirrors or pre-seeds the CPython archive points the build at
+        # it without patching this file: -DCPYTHON_ARCHIVE_URL=file:///... on the
+        # cmake line, or the CPYTHON_ARCHIVE_URL environment variable (the docker
+        # builder passes its environment through unchanged). pub.cellframe.net has
+        # been refusing connections, which used to leave the build with only the
+        # GitHub mirror; a local file:// archive removes the network dependency.
+        if(CPYTHON_ARCHIVE_URL)
+            set(PYTHON_URL "${CPYTHON_ARCHIVE_URL}")
+            message("[*] CPython archive URL overridden: ${PYTHON_URL}")
+        elseif(DEFINED ENV{CPYTHON_ARCHIVE_URL} AND NOT "$ENV{CPYTHON_ARCHIVE_URL}" STREQUAL "")
+            set(PYTHON_URL "$ENV{CPYTHON_ARCHIVE_URL}")
+            message("[*] CPython archive URL from the environment: ${PYTHON_URL}")
         endif()
         add_definitions("-DPYTHON_VERSION=\"python3.10\"")
 

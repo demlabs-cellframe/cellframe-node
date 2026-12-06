@@ -1,20 +1,18 @@
 # cellframe-node
 
-Cellframe Node — полноузловой сервер сетей Cellframe. Он отвечает за
-синхронизацию сетей и цепочек, глобальную базу данных, кошельки,
-валидацию транзакций и консенсус, а также предоставляет локальный CLI и
-удалённый JSON-RPC интерфейс.
+Cellframe Node is the full node software of the Cellframe networks. It
+synchronizes networks and chains, maintains the global database and wallets,
+validates transactions and takes part in consensus, and exposes both a local
+command-line interface and remote JSON-RPC endpoints.
 
-Актуальное описание установки, настройки и команд:
-[Cellframe Node Wiki](https://wiki.cellframe.net/en/soft).
+The up-to-date installation, configuration and command reference lives in the
+[Cellframe Node Wiki](https://wiki.cellframe.net/en/soft). This file covers
+building the node from this repository, its layouts, its command interfaces
+and the operational behaviour that matters when running a node.
 
-Этот файл описывает сборку и работу с репозиторием. Для типовых
-операционных задач первичным источником остаётся Wiki; RPC-справочник
-доступен непосредственно на запущенной ноде, как описано ниже.
+## Building from source
 
-## Сборка из исходных кодов
-
-### Зависимости
+### Dependencies
 
 Debian/Ubuntu:
 
@@ -30,33 +28,26 @@ macOS (Homebrew):
 brew install cmake sqlite zlib
 ```
 
-Для сборки можно использовать и другие дистрибутивы, при условии
-наличия CMake, компилятора C, OpenSSL/libcrypto, SQLite, zlib и libmagic.
-Имена пакетов при этом отличаются.
+Other distributions work too as long as CMake, a C compiler, OpenSSL,
+SQLite, zlib and libmagic are available (package names differ).
 
-### Получение исходных кодов
+### Getting the sources
 
-Репозиторий использует сабмодули, поэтому их необходимо инициализировать:
+The repository uses submodules, so initialize them:
 
 ```bash
 git clone --recurse-submodules \
-  https://gitlab.demlabs.net/cellframe/cellframe-node.git
+  https://github.com/demlabs-cellframe/cellframe-node.git
 cd cellframe-node
 ```
 
-Если клон уже создан без сабмодулей:
+If the clone already exists without submodules:
 
 ```bash
 git submodule update --init --recursive
-##### Install from local package
-If everyting went well you should be able to find the following file in your build folder ```cellframe-node-5.8-Debian-...-amd64.deb``` (the exact name depends on your distribution and build date).
-
-Please use ```dpkg``` command to install it:
-```
-sudo dpkg -i ./cellframe-node-5.8-Debian-...-amd64.deb
 ```
 
-### Сборка и запуск из дерева сборки
+### Building and running from the build tree
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -65,129 +56,166 @@ cd build
 ./cellframe-node
 ```
 
-По умолчанию узел ищет `cellframe-node.cfg` относительно каталога
-исполняемого файла. Для локальной сборки используйте конфигурацию,
-установленную в `build/etc/cellframe-node.cfg`, или явно скопируйте
-шаблон из `dist/share/configs/cellframe-node.cfg`. Перед выходом в сеть
-проверьте выбранные сети, адреса прослушивания и пути к данным.
+By default the node looks for `cellframe-node.cfg` relative to the executable
+directory. For a local build use the configuration installed at
+`build/etc/cellframe-node.cfg`, or copy the template from
+`dist/share/configs/cellframe-node.cfg`. Before going online, review the
+enabled networks, listen addresses and data paths.
 
-### Создание пакета
-* Create file /etc/apt/sources.list.d/demlabs.list with command ```sudo nano /etc/apt/sources.list.d/demlabs.list``` with one line below 
+### Tests
 
-* For Debian 12 (Bookworm):
-  ```
-  deb https://debian.pub.demlabs.net/public bookworm main
-  ```
-* For Debian 11:
-  ```
-  deb https://debian.pub.demlabs.net/public bullseye main
-  ```
-* For Debian 10:
-  ```
-  deb https://debian.pub.demlabs.net/public buster main
-  ```
-* For Debian 9:
-  ```
-  deb https://debian.pub.demlabs.net/public stretch main
-  ```
-* For Ubuntu 18 (Bionic):
-  ```
-  deb https://debian.pub.demlabs.net/public bionic main 
-  ```
-* Then download public signature and install it:
-  ```
-  wget https://debian.pub.demlabs.net/public/public-key.gpg
-  sudo apt-key add public-key.gpg
-  ```
-* Then update your apt cache and install the package (apt-transport-https should be installed):
-  ```
-  sudo apt-get update
-  sudo apt-get install cellframe-node
-  ```
+```bash
+cmake -S . -B build -DBUILD_CELLFRAME_SDK_TESTS=ON -DCREATE_DEFAULT_CONFIG=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
 
-During installation it asks some questions
-
-#### Debian package questions
-All this could be changed after in configs
-
-
-* Auto online
-If true, the node goes online after he starts and then try to keep this state automatically 
-
-* Debug mode
-If true - produce more log output in files. Suggested to set ```true``` until the testing period 
-
-* Debug stream headers
-Dump stream headers in logs, set it ```true``` only if you want to get more debug information about stream packages passing through. Suggested ```false``` for almost everybody
-
-* Accept connections
-Enable/disable listening network address. Set ```false``` if you don't want to accept network connections to your node
-
-* Server address
-Network address used for listentning. Set ```0.0.0.0``` if you want to listen all network interfaces on your computer
-
-* Server port (optional, usually don't ask)
-Server port, 8079 by default but sometimes better to set it to ```80``` or ```443``` to masquarade service as web service. 
-
-* Subzero: Enable network
-Set ```true``` if you want to connect your node with ```Subzero``` (testnet)
-
-* Mileena: Node type (role)
-Select node type (or node role) from suggested list with short descriptions. By default suggested to select ```full``` (testnet)
-
-* Minkowski: Enable network
-Set ```true``` if you want to connect your node with ```Minkowski``` (KelVPN testnet)
-
-* Bacbone: Enable network
-Set ```true``` if you want to connect your node with ```Backbone``` (Mainnet)
-
-
-### How to configure VPN service share
-To share VPN service you must have a node with master role.
-#### Node base configuration
-Open ```/opt/cellframe-node/etc/cellframe-node.cfg``` with command ```sudo nano /opt/cellframe-node/etc/cellframe-node.cfg``` and find next section:
+### Building a .deb package
 
 ```bash
 cmake --build build --target package
 ```
 
-Пакет формируется средствами CPack в каталоге `build/`.
-
-### Установка
-
-Поддерживаются два основных способа:
-
-- из официального репозитория Cellframe:
-  `sudo apt-get install cellframe-node`;
-- из локально собранного `.deb`-пакета:
-  `sudo dpkg -i build/cellframe-node-<version>_<codename>-<arch>.deb`,
-  при необходимости затем `sudo apt --fix-broken install`.
-
-Точные версии пакета и поддерживаемые дистрибутивы смотрите в
-установочных инструкциях Wiki. При установке пакет может создавать
-собственного пользователя, systemd-юнит и служебные каталоги; после
-установки типовой путь конфигурации:
+CPack writes the package next to the build tree:
 
 ```text
-/opt/cellframe-node/etc/cellframe-node.cfg
+cellframe-node-<version>-rwd-<arch>.deb     # e.g. cellframe-node-5.8-28-rwd-amd64.deb
 ```
 
-После изменения конфигурации перезапустите службу:
+Install it with `dpkg` (see [Installing](#installing)).
+
+### Building with Docker
+
+The repository ships Dockerfiles that build the node without touching the
+host system. Sources are mounted at `/src`, all output goes to `/out`.
+
+Trixie (Debian 13) builder — native packages for Debian 13:
+
+```bash
+docker build -t cellframe-node-builder:trixie -f Dockerfile.build .
+docker run --rm -v "$PWD:/src" -v "$PWD/build-docker:/out" cellframe-node-builder:trixie
+docker run --rm -v "$PWD:/src" -v "$PWD/build-docker:/out" \
+    --entrypoint sh cellframe-node-builder:trixie -c 'cd /out/build && cpack -G DEB'
+```
+
+Bullseye (Debian 11) builder — its binaries run on bullseye, bookworm **and**
+trixie alike (the most portable flavour):
+
+```bash
+docker build -t cellframe-node-builder:bullseye -f Dockerfile.build-bullseye .
+docker run --rm -v "$PWD:/src" -v "$PWD/build-docker-bullseye:/out" cellframe-node-builder:bullseye
+```
+
+arm64: the same recipes work on an aarch64 host; on an x86_64 host register
+qemu first (`docker run --rm --privileged multiarch/qemu-user-static --reset
+-p yes`) and build with `--platform linux/arm64` against the arm64 images
+(`Dockerfile.build` / `Dockerfile.build-bullseye-arm64`). Note that GCC under
+emulation is noticeably slower and occasionally flaky.
+
+The static CPython archive that is bundled into the package is fetched from
+`pub.cellframe.net` with a GitHub mirror as fallback. To pin another source
+(a local mirror or a file), pass `CPYTHON_ARCHIVE_URL` to the build:
+
+```bash
+docker run --rm -e CPYTHON_ARCHIVE_URL=https://…/cpython-3.10.19-…-install_only.tar.gz \
+    -v "$PWD:/src" -v "$PWD/build-docker:/out" cellframe-node-builder:trixie
+```
+
+Test and debug runs are documented at the top of `Dockerfile.build`
+(`BUILD_TESTS=1`, `RUN_NODE=1`).
+
+## Installing
+
+### From the Cellframe apt repository
+
+```bash
+# Debian 13 (trixie) — replace the suite with bookworm or bullseye as needed
+echo 'deb https://debian.pub.demlabs.net/public trixie main' \
+    | sudo tee /etc/apt/sources.list.d/demlabs.list
+
+curl -fsSL https://debian.pub.demlabs.net/public/public-key.gpg \
+    | sudo gpg --dearmor -o /usr/share/keyrings/demlabs.gpg
+
+sudo sed -i 's|^deb https://debian.pub.demlabs.net/public|deb [signed-by=/usr/share/keyrings/demlabs.gpg] https://debian.pub.demlabs.net/public|' \
+    /etc/apt/sources.list.d/demlabs.list
+
+sudo apt-get update
+sudo apt-get install cellframe-node
+```
+
+### From a locally built package
+
+```bash
+sudo dpkg -i ./cellframe-node-<version>-rwd-<arch>.deb
+sudo apt --fix-broken install   # if dependencies are missing
+```
+
+The package creates its own user, a systemd unit and the service directories
+under `/opt/cellframe-node`.
+
+### Package questions
+
+During installation debconf asks a few questions; everything can be changed
+later in the configuration files:
+
+- **Auto online** — bring the node online right after start and keep it there.
+- **Debug mode** — verbose log output. Recommended `false` in production.
+- **Debug stream headers** — dump stream headers, for protocol debugging only.
+- **Accept connections** — whether the node listens for network connections.
+- **Server address / port** — listen address (`0.0.0.0` for all interfaces) and
+  port (8079 by default).
+- **Networks** — enable Backbone (mainnet), KelVPN, Subzero (testnets), etc.
+- **Node type (role)** — `full` for regular nodes; `master`, `root`, `relay`
+  for service roles.
+
+### Service management
 
 ```bash
 sudo systemctl restart cellframe-node
 sudo systemctl status cellframe-node
+journalctl -u cellframe-node -f
 ```
 
-## RPC и CLI
+## Layout and configuration
 
-У ноды есть два разных, но родственных входа для команд.
+```text
+/opt/cellframe-node/etc/cellframe-node.cfg          node configuration
+/opt/cellframe-node/etc/cellframe-node.cfg.d/       drop-ins, applied on top
+/opt/cellframe-node/etc/network/<Net>/main.cfg      per-network chain config
+/opt/cellframe-node/etc/network/<Net>/main.cfg.d/   per-network drop-ins
+/opt/cellframe-node/var/lib/network/                chain files and indexes
+/opt/cellframe-node/var/lib/global_db/              GlobalDB
+/opt/cellframe-node/var/log/                        logs
+```
 
-### Локальный CLI/RPC
+The main sections of `cellframe-node.cfg`:
 
-Секция `[cli-server]` управляет локальным console/CLI-сервером. Он
-слушает unix-сокет и/или TCP-адрес и принимает JSON-RPC-запросы.
-В конфигурации это секция вида:
+| Section | Purpose |
+|---|---|
+| `[server]` | General HTTP server of the node (incl. the signed `/exec_cmd` path) |
+| `[cli-server]` | Local command server: unix socket and/or TCP JSON-RPC |
+| `[rpc-server]` | Optional standalone plain-HTTP JSON-RPC service |
+| `[ledger]` | Replay, cache and union-list behaviour |
+| `[esbocs]` | Consensus parameters of a network (`main.cfg` of the network) |
+| `[wallets]` | Wallet address cache and cold-start behaviour |
+| `[srv_dex]` | DEX order book and history caching |
+| `[global_db]` | GlobalDB settings (`mempool_ttl`, size limit, …) |
+
+Network parameters (validators, certificates, consensus switches) live in
+`etc/network/<Net>/main.cfg` and its `main.cfg.d/` drop-ins.
+
+## Command entry points
+
+The node has several entry points over one command set:
+
+1. **CLI** — `cellframe-node-cli`, over the local unix socket (default) or the
+   `[cli-server]` TCP listener.
+2. **Signed `/exec_cmd`** — JSON-RPC over the `[server]` HTTP port with a
+   mandatory body signature (`[server] exec_cmd=[<pkey hash>]`).
+3. **Plain HTTP RPC** — the optional `[rpc-server]` listener, cheaper per
+   request, meant for crawlers and dashboards behind a load balancer.
+
+### CLI and `[cli-server]`
 
 ```ini
 [cli-server]
@@ -195,59 +223,72 @@ enabled=true
 version=1
 #listen-path=[../var/run/node_cli]
 #listen-address=[127.0.0.1:12345]
-#http-index-path=../share/docs/rpc
+http-index-path=../share/docs/rpc
+#allowed_cmd=[version,net,node,block,token]
+#max_inflight=32
+#max_inflight_heavy=4
+#rate_limit=false
+#rate_limit_rps=20
+#rate_limit_burst=40
 ```
 
-Параметры секции:
+Parameters:
 
-- `enabled` — включить или отключить CLI/RPC-сервер;
-- `version` — версия протокола `1` или `2`;
-- `listen-path` — список unix-сокетов, например
-  `../var/run/node_cli`;
-- `listen-address` — TCP-адрес и порт вида `127.0.0.1:12345`;
-- `http-index-path` — каталог HTML-документации RPC.
+- `enabled` — enable or disable the command server;
+- `version` — command protocol version (`1` or `2`);
+- `listen-path` — unix socket path(s), e.g. `../var/run/node_cli`;
+- `listen-address` — TCP address and port for the JSON-RPC-over-HTTP flavour;
+- `unix-only` — serve the unix socket only, no TCP listener;
+- `http-index-path` — directory with the built-in RPC documentation;
+- `max_inflight` / `max_inflight_heavy` — concurrency caps for regular and
+  heavy commands (defaults: 2 × CPU (4…32) and CPU / 4 (1…4));
+- `rate_limit`, `rate_limit_rps`, `rate_limit_burst` — per-`/16` token bucket
+  for non-loopback callers (default off; 20 rps, burst 40);
+- `allowed_cmd` — optional allow-list of commands for non-trusted callers.
 
-Помимо этих настроек в `dap-sdk/net/server/cli_server/dap_cli_server.c`
-поддерживаются ограничительные параметры:
+**Access model.** Callers arriving over loopback or from a unix-socket peer
+running as the node's own user are trusted and may run every command. For all
+other callers:
 
-- `max_inflight` — максимальное число одновременных обычных запросов
-  (по умолчанию `32`);
-- `max_inflight_heavy` — лимит для тяжёлых операций, помеченных
-  соответствующим флагом (по умолчанию `4`);
-- `allowed_cmd` — белый список методов, разрешённых для не-локальных
-  вызовов;
-- `allowed_cmd_control` — включает проверку `allowed_cmd` (по умолчанию
-  `false`);
-- `rate_limit`, `rate_limit_rps` и `rate_limit_burst` — token-bucket
-  ограничение частоты запросов на IPv4-/16 подсеть источника; по
-  умолчанию `false`, `20` и `40`.
+- with **no** `allowed_cmd` configured the command interface is **open** — the
+  historical behaviour, so a fresh install never answers "is restricted";
+- with `allowed_cmd` configured only the listed commands are accepted, and
+  everything else fails with `Command "…" is restricted`.
 
-При перегрузке сервер отвечает `HTTP/1.1 429 Too Many Requests` вместо
-неопределённо долгого удержания соединения, а после локального завершения
-команды соединение закрывается.
+The node's self-identification (`version`) always answers. The standalone
+`[rpc-server]` service has its **own**, separate access rules and is not
+affected by the `[cli-server]` list.
 
-Запрос к локальному порту:
+Example requests to the TCP listener:
 
 ```bash
-curl -X POST http://127.0.0.1:12345/ \
+curl -s -X POST http://127.0.0.1:12345/ \
   -H 'Content-Type: application/json' \
-  --data '{"method":"version","params":[""],"id":1,"version":1}'
+  -d '{"jsonrpc":"2.0","method":"version","params":[],"id":1}'
+
+curl -s -X POST http://127.0.0.1:12345/ \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","method":"wallet","params":["list"],"id":2}'
 ```
 
-Текстовый режим CLI доступен через штатную утилиту `cellframe-node-cli`:
+### The `cellframe-node-cli` tool
 
 ```bash
-cellframe-node-cli wallet info -w my_wallet -net Backbone
+cellframe-node-cli version
 cellframe-node-cli help
 cellframe-node-cli help wallet
+cellframe-node-cli wallet info -w my_wallet -net Backbone
+cellframe-node-cli net -net Backbone get status
 ```
 
-### Отдельный HTTP-RPC сервис (`[rpc-server]`)
+The tool talks to the unix socket by default and shares the command set with
+the RPC endpoints: every CLI command is available as a JSON-RPC `method`, its
+positional arguments passed in `params`.
 
-Помимо CLI-порта и подписанного `/exec_cmd`, нода умеет поднимать
-**отдельный JSON-RPC сервис на штатном dap HTTP** — без шифрования,
-сессий и проверки подписи, то есть заметно дешевле на запрос. Он
-слушает свой адрес и настраивается в своей секции:
+### Standalone plain-HTTP RPC (`[rpc-server]`)
+
+A separate lightweight JSON-RPC service on plain HTTP — no encryption, no
+sessions, no body signatures:
 
 ```ini
 [rpc-server]
@@ -258,128 +299,36 @@ listen-address=[0.0.0.0:12400]
 #max_request_size=1048576
 ```
 
-Запросы — обычный JSON-RPC 2.0 поверх POST (или PUT) на `/` и `/rpc`:
+Requests are JSON-RPC 2.0 over POST (or PUT) on `/` and `/rpc`:
 
 ```bash
 curl -s -H 'Content-Type: application/json' \
-     -d '{"method":"version","params":[],"id":1}' http://127.0.0.1:12400/
+  -d '{"method":"version","params":[],"id":1}' http://127.0.0.1:12400/
 ```
 
-Публичные и приватные команды разделяет `allowed_cmd_control`:
+`allowed_cmd_control` separates public and private commands:
 
-* `true` (по умолчанию) — вызовы с **не-loopback** адресов могут
-  запускать только команды из `allowed_cmd` (остальные получают 403
-  с текстом ошибки в JSON); с loopback доступен весь набор команд.
-  Важно: loopback определяется по адресу пира, поэтому reverse proxy
-  на том же хосте выглядит как loopback — ограничивайте списком
-  `allowed_cmd`;
-* `false` — весь набор команд открыт всем (только за собственным
-  гейткепером).
+- `true` (default) — callers from **non-loopback** addresses may run only the
+  commands listed in `allowed_cmd` (everything else gets a 403 rendered as a
+  JSON error); loopback callers may run the whole set. Loopback is judged by
+  the peer address, so a reverse proxy on the same host looks like loopback —
+  use `allowed_cmd` to keep control;
+- `false` — the whole command set is open to every caller (use only behind
+  your own gateway).
 
-Список команд: `GET /` отдаёт JSON-массив всех зарегистрированных
-команд с их описанием и флагом `public` (то есть стала бы команда
-выполняться для не-loopback вызывающего при текущей конфигурации).
-Готовность ноды: `GET /health` — 200, либо 503 с `Retry-After`, если
-нода ещё грузит сети (те же правила, что у CLI-порта).
+`GET /` returns the JSON list of all registered commands with a `public` flag
+(whether the command would run for a non-loopback caller under the current
+configuration). `GET /health` returns 200, or 503 with `Retry-After` while the
+node is still loading networks.
 
-Ограничения и защита: тело запроса ограничено `max_request_size`
-(больше — 413), превышение лимита одновременных запросов даёт 503 с
-`Retry-After: 1`, а per-source бюджет (по /16) общий с CLI-портом и
-`/exec_cmd` — при флуде запрос получает 429 вместо очереди. Выполнение
-идёт через тот же счётчик inflight/heavy, что и у CLI, поэтому тяжёлые
-команды не обходят общие ограничения.
+Body size is capped by `max_request_size` (1 MB for `[rpc-server]`, 16 MB for
+the `[server]` HTTP listener; larger requests get 413). Concurrent requests
+share the `[cli-server]` `max_inflight` / `max_inflight_heavy` counters and the
+per-source rate budget with the CLI port and `/exec_cmd`: hitting one entry
+point cannot bypass the limits of another. Requests over the limits get
+503/429 with `Retry-After` instead of queueing. HTTP keep-alive is enabled.
 
-### Кэширование, лимитеры и RPC-сервер: практическое руководство
-
-Все кэши, лимитеры и RPC-точки настраиваются в `etc/cellframe-node.cfg`
-(или drop-in'ами в `etc/cellframe-node.cfg.d/*.cfg` — они применяются поверх
-базового конфига). Значения ниже — дефолты кода: если ручка закомментирована,
-поведение именно такое.
-
-#### Кэши (включены по умолчанию)
-
-| Кэш | Секция / ручка | Дефолт | Что делает |
-|---|---|---|---|
-| Леджер | `[ledger] cache_enabled` | `true` | Перезапуск читает состояние (txs, токены, эмиссии, балансы) из GlobalDB вместо репроцессинга каждой цепи. Сброс: `cellframe-node-cli ledger cache reset -net <сеть> [-reload]` — пересборка при следующей загрузке цепей, `-reload` перезагружает сеть сразу |
-| DEX-книга + история | `[srv_dex] cache_enabled` | `true` | Ордера и события в RAM; запросы history/orders/orderbook не трогают GlobalDB на чтении |
-| DEX serialized-reply LRU | `[srv_dex] history_cache_max_entries` / `history_cache_max_mbytes` / `history_cache_ttl_sec` | 256 / 64 МБ / 10 с | Повтор запроса выдаёт готовый ответ (инвалидация по версии книги/событий пары + TTL) |
-| Индекс адресов | `[wallets] wallets_cache` | `local` | `disable` — индекса нет (медленный скан); `local` — только локальные кошельки; `all` — все адреса сети (нужно для `wallet outputs` по произвольным адресам). Прогрев: первая старт-загрузка, потом инкрементально |
-| 503 при прогреве | `[wallets] wallets_cache_cold_reply_unavailable` | `true` | При `wallets_cache=all` и непрогретом индексе — быстрый 503 + Retry-After вместо медленного скана леджера |
-| Дамп блоков | (без ручки) | 32 зап. / 64 МБ / 300 с | LRU сериализованных ответов; сбрасывается при purge/форке |
-
-#### Лимитеры и защита от перегрузки
-
-| Ручка | Секция | Дефолт | Что делает |
-|---|---|---|---|
-| `max_inflight` | `[cli-server]` | 2 × CPU (4…32) | Максимум одновременных запросов; сверх — HTTP 503 + `Retry-After: 1`. Ручка читается только из `[cli-server]` — RPC-порт и `/exec_cmd` разделяют те же счётчики |
-| `max_inflight_heavy` | `[cli-server]` | CPU / 4 (1…4) | Отдельный слот для тяжёлых команд (walk по цепи/леджеру/истории адреса): `wallet outputs`, `tx_history`, `block/dag list`, `srv_dex history/orders/orderbook` |
-| `rate_limit` | `[cli-server]` | `false` | Per-`/16` token-bucket для не-loopback вызовов (действует и на RPC-порт); сверх — HTTP 429 |
-| `rate_limit_rps` / `rate_limit_burst` | `[cli-server]` | 20 / 40 | Параметры бакета: устоявшийся rate и burst |
-| `max_request_size` | `[server]` — 16 МБ; `[rpc-server]` — 1 МБ | 16 МБ / 1 МБ | Лимит тела запроса (своя копия у каждой секции); сверх — HTTP 413 |
-
-**Счётчики inflight общие** для CLI-порта, подписанного `/exec_cmd` и plain
-RPC-сервиса: обход одной точкой входа не обходит лимиты другой.
-
-#### RPC-сервер: включение и управление
-
-Три точки входа, один набор команд:
-
-1. **CLI-порт** (`[cli-server]`, TCP/unix) — родной протокол `cellframe-node-cli`.
-2. **Подписанный `/exec_cmd`** (`[server] exec_cmd=[<pkey hash>]`) — JSON-RPC поверх HTTP с обязательной подписью тела.
-3. **Plain HTTP-RPC** (`[rpc-server]`) — отдельный listener без шифрования/подписи (самый быстрый, для краулеров за балансировщиком).
-
-Включение plain RPC:
-
-```ini
-[rpc-server]
-enable=true
-listen-address=[0.0.0.0:12400]
-allowed_cmd_control=true          # true: не-loopback — только allowed_cmd
-allowed_cmd=[version,net,node,block,token,global_db]
-max_request_size=1048576
-```
-
-Проверка:
-
-```bash
-# params[0] = "имя_команды;арг1;арг2;..." — имя дублируется из method, дальше аргументы
-curl -s -H 'Content-Type: application/json' \
-     -d '{"method":"version","params":["version"],"id":1}' http://127.0.0.1:12400/
-
-# команда с аргументами: cellframe-node-cli net list chains -net Backbone
-# (params[0] начинается с имени команды, дальше аргументы через ';')
-curl -s -H 'Content-Type: application/json' \
-     -d '{"method":"net","params":["net;list;chains;-net;Backbone"],"id":2}' http://127.0.0.1:12400/rpc
-
-# список доступных команд с флагом public (что доступно не-loopback)
-curl -s http://127.0.0.1:12400/
-
-# готовность (200/503 + Retry-After) — для балансировщика
-curl -s http://127.0.0.1:12400/health
-```
-
-Публичные и приватные команды: `allowed_cmd_control=true` — не-loopback вызывающий
-может запускать только команды из `allowed_cmd`; loopback (127.0.0.1 / ::1) — весь
-набор. `false` — весь набор всем (только за собственным гейткипером). Loopback
-определяется по адресу пира — reverse proxy на том же хосте выглядит как loopback.
-
-HTTP keep-alive включён (HTTP/1.1 persistent, `Connection: close` работает как обычно) —
-повторные запросы идут по одному соединению.
-
-#### Диагностика
-
-- `GET /health` на CLI-порту и на RPC-порту: 200 когда все сети ONLINE и (при
-  `wallets_cache=all`) индекс адресов прогрет; 503 + причина + `Retry-After`.
-- `cellframe-node-cli ledger cache reset -net <сеть> [-reload]` — очистка кэша
-  леджера; леджер пересобирается при следующей загрузке цепей, а `-reload`
-  сразу запускает перезагрузку сети. Перезагрузка — явный opt-in: локальный
-  рескан без снапшота не завершается, поэтому для лечения повреждённого
-  леджера сеть нужно ресинхронизировать с пиров.
-
-### Удалённый JSON-RPC через `/exec_cmd`
-
-Секция `[server]` включает общий HTTP-сервер ноды. Для удалённых вызовов
-зарегистрирован путь `/exec_cmd`:
+### Signed `/exec_cmd` (`[server]`)
 
 ```ini
 [server]
@@ -389,317 +338,270 @@ listen-address=[0.0.0.0:8079]
 #max_request_size=16777216
 ```
 
-Для HTTP-сервера используется ключ `listen-address` (дефис в имени
-параметра, как в `dap-sdk/io/include/dap_net.h`).
-HTTP-запрос на `/exec_cmd` должен быть подписан; список доверенных
-ключей задаётся параметром `exec_cmd`. Запросы к другим путям общего
-HTTP-сервера не являются заменой CLI RPC.
+Requests to `/exec_cmd` must carry a signature of the body; the list of
+trusted public-key hashes is set by `exec_cmd`.
 
-`max_request_size` — верхняя граница тела HTTP-запроса в байтах
-(по умолчанию 16 МБ, диапазон 1 КБ–16 МБ); всё, что больше, получает
-`413 Payload Too Large` вместо аллокации.
+### Built-in RPC documentation
 
-### Требование метаданных комитета (ESBOCS)
+The CLI/RPC HTTP listener serves an interactive HTML reference generated from
+the docs in `http-index-path` (installed at
+`/opt/cellframe-node/share/docs/rpc`):
 
-В конфигурации сети (`etc/<net>.cfg`, секция `[esbocs]`) доступен ключ:
+- `GET /` (or `/index.html`) — the method index grouped per module;
+- `/<module>.html` — per-module docs with a *Try-it-out* form;
+- `help` on the CLI returns the same information as text.
+
+If `http-index-path` is missing, a minimal stub page (application name,
+version, build hash) is served instead of an error.
+
+## Ledger and startup behaviour
+
+### Fast, reproducible restarts
+
+Since 5.8 a restart does not re-read the whole chain:
+
+- **Ledger snapshot cache** (`[ledger] snapshot_cache`, on by default with
+  `cache_enabled`) — the ledger state (transactions with spent outputs and
+  every balance) is written periodically to a flat file anchored to a chain
+  position and restored before the scan. It never goes through GlobalDB, so a
+  full replay cannot overflow the node's database limit. `snapshot_full_apply`
+  makes the restored state authoritative for the service side (polls, votes,
+  events, rewards, notifications) instead of replaying them.
+- **Chain-state index** — a persistent sidecar with the block index (and a
+  matching DAG event index) lets the loader resume at the chain tail instead
+  of walking the cell file; block bodies stay on disk until needed.
+
+If the snapshot or the index is refused (a fork switch, a truncated file),
+the node falls back to a regular verified scan of the chain.
+
+### The union ledger (5.7 compatibility)
+
+The 5.7 fleet processed some transactions live that a strict replay of the
+same chain rejects. Three configuration lists close the gap, so an upgraded
+node reproduces the balances the network actually holds:
+
+- `[ledger] accept_double_spend_list` — historical double spends: listed
+  transactions are applied as the 5.7 ledger has them (credit without a
+  second deduction);
+- `[ledger] replay_retry_list` — transactions rejected only because their
+  parent appeared later in the chain file: applied again after the walk, in
+  dependency rounds;
+- `[ledger] hard_accept_list` — per-chain force-accept of datums the network
+  credited while local sum rules rejected them.
+
+`[ledger] hard_reject_list` stays in force over these lists. Every replay
+rejection is classified: either this ledger lost something (the snapshot
+anchor is paused and the case reported) or the whole network shares the
+verdict (reported, the node continues). A deferred retry reports itself as
+`Replay retry [chain]: N of M applied…` in the log.
+
+### Consensus era switch
+
+`[esbocs] legacy_5_7_mode` (per network, in `main.cfg`) keeps the 5.7
+acceptance rules while the network is mixed — including the rule that lets a
+kicked validator announce it is synced again and be lifted instead of sitting
+out the full 72-hour penalty. The strict rules return by decree at a chosen
+block height:
+
+```bash
+cellframe-node-cli esbocs consensus_version -value 2 -activate_in 7d \
+    -net Backbone -cert <cert>          # or -activate_block <height>
+cellframe-node-cli esbocs consensus_version show -net Backbone
+```
+
+`[ledger] blocklist_zero_era_blocks` restores the 5.7 reading of blocklist
+entries that have no activation time. `min_validators_count`, the in/out sum
+check and the voting index rule apply from the era that introduced them.
+
+### ESBOCS committee metadata requirement
 
 ```ini
 [esbocs]
 #require_signs_meta_since=0
 ```
 
-Блоки, созданные после указанного unix-времени, обязаны нести метаданные
-комитета (`SYNC_ATTEMPT` и др.); без них они отклоняются. `0` (по умолчанию)
-проверку отключает — исторические блоки и смешанные версии сети работают
-как раньше. Включайте после того, как все сабмиттеры сети обновились до
-сборки, штампующей метаданные всегда.
+Blocks created after the given unix time must carry committee metadata
+(`SYNC_ATTEMPT` and friends) or they are rejected. `0` (default) disables the
+check — enable it only after every submitter of the network runs a build that
+always stamps the metadata.
 
-### RPC-документация и self-help
-
-Да, на актуальной сборке сервер сам отдаёт встроенную HTML-документацию:
-при запуске вызывается `dap_cli_http_docs_init("cli-server")`, а
-GET-запросы обрабатывает `dap_cli_http_docs_try_get()` в
-`dap-sdk/net/server/cli_server/dap_cli_http_docs.c`.
-
-Откройте корневой адрес CLI/RPC-сервера:
+### Maintenance commands
 
 ```bash
-curl http://127.0.0.1:12345/
+# Chain index: inspect, verify, save, drop or rebuild (rebuild requires
+# [chain_cache] allow_management=true)
+cellframe-node-cli chain cache show   -net Backbone
+cellframe-node-cli chain cache verify -net Backbone
+cellframe-node-cli chain cache rebuild -yes -net Backbone
+
+# Ledger cache (GlobalDB fallback path): rebuild on the next chain load,
+# -reload restarts the network immediately
+cellframe-node-cli ledger cache reset -net Backbone [-reload]
+
+# Fork compaction: on the next start the cell file is rewritten keeping the
+# main branch and the union-list atoms; the original stays as
+# 0.dchaincell.precompact and the index/snapshot are rebuilt from the
+# compacted file
+cellframe-node-cli block compact -net Backbone -chain main
+sudo systemctl restart cellframe-node
 ```
 
-Например, `http://127.0.0.1:12345/` отдаёт индекс с доступными
-модулями RPC. Страницы доступны и напрямую:
+After compaction the node drops its chain state and ledger snapshot and
+rebuilds them, so the first start after the rewrite is a full scan.
 
-- `/help.html` — справочник вызова команды через RPC;
-- `/wallet.html`, `/net.html`, `/block.html`, `/tx_history.html` и т.д.
-  — документация по соответствующим RPC-командам;
-- `/rpc-app.js` и `/rpc-theme.css` — интерфейс и оформление справочника.
+## Caches and limiters
 
-Документация берётся из `http-index-path` относительно каталога, где
-находится `cellframe-node.cfg`. Для типового пакетного пути
-`/opt/cellframe-node/etc` и значения по умолчанию
-`http-index-path=../share/docs/rpc` это означает
-`/opt/cellframe-node/share/docs/rpc`.
+All knobs live in `etc/cellframe-node.cfg` or its `cfg.d/` drop-ins. The
+defaults below are the code defaults: a commented-out knob behaves exactly
+as listed.
 
-Помимо HTML-справочника, команда `help` возвращает текстовую справку по
-всем зарегистрированным RPC-командам:
+| Cache | Knob | Default | Effect |
+|---|---|---|---|
+| Ledger | `[ledger] cache_enabled` | `true` | Restarts read state (txs, tokens, emissions, balances) from the cache instead of reprocessing every chain; the snapshot file is the fast path. Reset: `ledger cache reset -net <net> [-reload]` |
+| DEX book + history | `[srv_dex] cache_enabled` | `true` | Orders and events in RAM; history/orders/orderbook reads don't touch GlobalDB |
+| DEX serialized replies | `[srv_dex] history_cache_max_entries` / `history_cache_max_mbytes` / `history_cache_ttl_sec` | 256 / 64 MB / 10 s | Repeated queries return a ready reply (invalidated by book/event version + TTL) |
+| Address index | `[wallets] wallets_cache` | `local` | `disable` — no index (slow scans); `local` — local wallets only; `all` — every network address (needed for `wallet outputs` on arbitrary addresses) |
+| Cold-start 503 | `[wallets] wallets_cache_cold_reply_unavailable` | `true` | With `wallets_cache=all` and a cold index, answer 503 + Retry-After instead of a slow ledger scan |
+| Block dump | (built-in) | 32 replies / 64 MB / 300 s | LRU of serialized replies; dropped on purge/fork |
+
+| Limiter | Section | Default | Effect |
+|---|---|---|---|
+| `max_inflight` | `[cli-server]` | 2 × CPU (4…32) | Cap on concurrent requests; excess gets HTTP 503 + `Retry-After: 1`. Shared by the CLI port, `/exec_cmd` and the plain RPC service |
+| `max_inflight_heavy` | `[cli-server]` | CPU / 4 (1…4) | Separate slot for heavy commands (chain/ledger/address-history walks): `wallet outputs`, `tx_history`, `block/dag list`, `srv_dex history/orders/orderbook` |
+| `rate_limit` | `[cli-server]` | `false` | Per-`/16` token bucket for non-loopback callers (also applies to the RPC service); excess gets HTTP 429 |
+| `rate_limit_rps` / `rate_limit_burst` | `[cli-server]` | 20 / 40 | Bucket parameters |
+| `max_request_size` | `[server]` / `[rpc-server]` | 16 MB / 1 MB | Request body cap per section; excess gets HTTP 413 |
+
+## Running a node
+
+### Get the node address and publish it
 
 ```bash
-cellframe-node-cli help
-cellframe-node-cli help wallet
+sudo /opt/cellframe-node/bin/cellframe-node-cli net -net KelVPN get status
 ```
 
-или эквивалентным JSON-RPC-запросом. Таким образом, актуальную справку
-можно открыть прямо в браузере или получить через RPC, не обращаясь к
-отдельному внешнему документу.
+The output shows the state, the active links and the node address, e.g.
+`374C::CEB5::6740::D93B`. Publish it in the network nodelist:
 
-## Напоминание о безопасности
+```bash
+sudo /opt/cellframe-node/bin/cellframe-node-cli node add -net KelVPN \
+    -addr 374C::CEB5::6740::D93B -cell 0x0000000000000001 -ipv4 5.89.17.176
+```
 
-Не выставляйте RPC-порт без необходимости. По умолчанию используйте
-loopback/ unix-сокет или reverse proxy; при включении TCP проверьте:
+`-ipv6` works the same way. The cell ID `0x0000000000000001` is the default
+until cell autoselection is complete.
 
-- список `allowed_cmd` для удалённых вызовов;
-- привязку к нужному интерфейсу и файрвол;
-- лимиты `max_inflight`, `max_inflight_heavy` и rate-limit;
-- доступность и корректность локальной HTML-документации, если она
-  включена на публичном узле.
+### Publishing a VPN service (master nodes)
 
-## Удаление
+A master node can sell VPN service. First look at the market:
+
+```bash
+sudo /opt/cellframe-node/bin/cellframe-node-cli net_srv -net KelVPN \
+    order find -srv_uid 0x0000000000000001 -direction sell
+```
+
+Create your own order (adjust the price to the current market):
+
+```bash
+sudo /opt/cellframe-node/bin/cellframe-node-cli net_srv -net KelVPN \
+    order create -direction sell -srv_uid 1 \
+    -price_unit SEC -price_token KEL -price 100 -units 3600 \
+    -node_addr 374C::CEB5::6740::D93B -cert my_cert \
+    -region Russia -continent Europe
+```
+
+Arguments:
+
+- `-direction` — `buy` or `sell`; VPN publishing needs `sell`;
+- `-srv_uid` — service ID; `1` is VPN;
+- `-price_unit` — `SEC` for seconds;
+- `-price_token` — token ticker;
+- `-units` — amount of service units per portion (3600 seconds here);
+- `-price` — price per portion; `0` shares the service for free;
+- `-node_addr` — the node address;
+- `-cert` — the master-node certificate;
+- `-region`, `-continent` — location of the node.
+
+After the network synchronizes, restart the node and pass the order hash to the
+network administrator so the node appears in the server lists of clients.
+
+More: `cellframe-node-cli help net_srv`.
+
+## SubZero testnet
+
+### Create a wallet and request test coins
+
+```bash
+cellframe-node-cli wallet new -w subzero_wallet
+cellframe-node-cli wallet info -w subzero_wallet -net subzero
+```
+
+Send the printed address to the project chat (t.me/cellframe_dev_en) and
+request tCELL. After the admin confirms, sync the chains:
+
+```bash
+cellframe-node-cli net sync all -net subzero
+cellframe-node-cli wallet info -w subzero_wallet -net subzero
+```
+
+### Transfer tokens
+
+```bash
+cellframe-node-cli tx_create -net subzero -chain support \
+    -from_wallet subzero_wallet -to_addr <recipient address> -value 32100000
+cellframe-node-cli net sync all -net subzero
+```
+
+- `-to_addr` — the recipient's wallet address;
+- `-value` — the amount in the token's smallest units.
+
+Do not submit a second balance-changing request until the current one is
+confirmed.
+
+## Node notes
+
+- Token declaration operations (`token_decl`) are approved manually.
+- Token emission operations (`token_emit`) are processed automatically for
+  token owners only.
+- Transactions (`tx_create`) are processed automatically as usual.
+
+## Security notes
+
+- Do not expose RPC ports unless you need to. Prefer the unix socket or
+  loopback, or put a reverse proxy in front.
+- If you enable a TCP listener, review: the `allowed_cmd` list for remote
+  callers, the bind interface and firewall, the `max_inflight*` and rate
+  limits — and remember that with **no** `allowed_cmd` configured the CLI
+  interface is open, while the standalone RPC service defaults to restricted
+  for non-loopback callers.
+- A reverse proxy on the same host appears as loopback to the RPC service;
+  restrict it with `allowed_cmd` rather than relying on the address check.
+- The CLI unix socket uses the historical 777 permissions so that root-run
+  monitoring tools can connect; adjust `[cli-server]`
+  `listen_unix_socket_permissions` if your policy differs.
+- Keep debug output off in production (`[general] debug_mode=false`): verbose
+  logging multiplies replay time and disk usage.
+
+## Diagnostics
+
+- Logs: `/opt/cellframe-node/var/log/cellframe-node.log`; the service logs to
+  the journal as well.
+- `GET /health` on the CLI port and on the RPC port: 200 when every network is
+  online (and, with `wallets_cache=all`, the address index is warm);
+  503 with the reason and `Retry-After` otherwise.
+- A replay that found the union lists is visible as `Replay retry [chain]: N of
+  M applied, K left rejected`; a rejection classified as local loss pauses
+  the snapshot anchor and is reported with its block number.
+
+## Removal
 
 ```bash
 sudo apt-get remove cellframe-node
 ```
 
-Конфигурационные и рабочие каталоги могут сохраняться; при необходимости
-удалите `/opt/cellframe-node` и связанные данные только после резервной
-копии и проверки, что служба остановлена.
+Configuration and data directories under `/opt/cellframe-node` may remain;
+remove them only after a backup and after stopping the service.
 
-### Working with the RPC interface
+## License
 
-Besides the `cellframe-node-cli` command line tool, the node exposes a **JSON-RPC 2.0**
-interface over HTTP. Both share the same command set (wallet, tx_create, token, net,
-memPool, block, version, etc.): every CLI command is available as an RPC `method`, and its
-positional arguments are passed as the `params` array.
-
-The interface is provided by the `[cli-server]` section of
-`/opt/cellframe-node/etc/cellframe-node.cfg`.
-
-#### Configuration
-
-```
-[cli-server]
-enabled=true
-# Protocol version of the RPC/CLI command layer (default 1)
-version=1
-# Unix domain socket used by cellframe-node-cli by default
-listen-path=[../var/run/node_cli]
-# HTTP address:port to serve JSON-RPC and the built-in docs.
-# Loopback by default; bind 0.0.0.0 to expose it to your LAN.
-listen-address=[127.0.0.1:12345]
-# Uncomment to serve the unix socket only (no HTTP/TCP listener)
-#unix-only
-# Static RPC documentation directory (relative to the config dir). See below.
-http-index-path=../share/docs/rpc
-# Optional: restrict which RPC methods remote (non-loopback) clients may call.
-# A space/comma separated list of method names, e.g.:
-#allowed_cmd=[version,net,block,tx_create_json]
-# Extra logging
-#debug_more=false
-```
-
-After editing the config, restart the node: `sudo service cellframe-node restart`.
-
-#### Security model
-
-- Connections coming from a **unix socket or from loopback (127.0.0.1 / ::1)** are trusted
-  and can call every method.
-- Connections from any **other address** are restricted: only the methods listed in
-  `allowed_cmd` are accepted, everything else returns a `Command "..." is restricted` error.
-- If you don't need HTTP at all, set `unix-only` (or leave `listen-address` commented) so
-  only the local unix socket is served.
-- Binding `listen-address` to `0.0.0.0`/a public IP exposes node management to the network —
-  always set `allowed_cmd` in that case, or keep it loopback-only and reach it via an
-  authenticated reverse proxy.
-
-#### Built-in self-documented interface (open it in a browser)
-
-The RPC endpoint doubles as a small web documentation server. Point a browser at the HTTP
-`listen-address` (e.g. **http://127.0.0.1:12345/**) and you get an interactive HTML
-reference generated from the docs in `http-index-path` (installed at
-`/opt/cellframe-node/share/docs/rpc`): a method list grouped per module (block, wallet,
-token, mempool, net, net_srv, srv_xchange, stake_lock, tx_create_json, tx_history,
-version, …) with a **Try-it-out** form that issues the JSON-RPC request for you.
-
-Notes on the docs server:
-- `GET /` (or `/index.html`) returns the auto-generated index; each module is also served
-  at `/<module>.html`.
-- Only modules allowed by `allowed_cmd` are shown for the corresponding audience; if
-  `allowed_cmd` is unset, all present docs are served.
-- If `http-index-path` doesn't exist on disk, the server falls back to a minimal stub page
-  (application name, `DAP_VERSION` and build hash) instead of erroring.
-- CORS is enabled (`Access-Control-Allow-Origin: *`, `GET`/`POST`/`OPTIONS`), so the UI can
-  call the RPC from a browser on another origin. Symlinks and path traversal are rejected.
-
-#### Making raw JSON-RPC requests
-
-Send a JSON-RPC 2.0 object with the `method` and the `params` array via HTTP POST:
-
-```
-curl -s -X POST http://127.0.0.1:12345/ \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","method":"version","params":[],"id":1}'
-```
-
-A call that returns a value, e.g. listing wallets:
-
-```
-curl -s -X POST http://127.0.0.1:12345/ \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","method":"wallet","params":["list"],"id":2}'
-```
-
-Transactions can also be built from a JSON body using the dedicated
-`tx_create_json` method (see the `tx_create_json` module in the web docs for its schema):
-
-```
-curl -s -X POST http://127.0.0.1:12345/ \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","method":"tx_create_json","params":["{\"net\":\"minkowski\", ... }"],"id":3}'
-```
-
-Successful calls return `{"result": ... ,"id":N}`; errors return `{"error":{"code":...,"message":...}}`.
-To discover every method and its exact parameters without reading code, open the web docs
-at the `listen-address` — that is the intended, always-up-to-date reference for the RPC.
-
-### How to publish service in network 
-
-
-#### Obtain node address
-First you need to publish you public IPv4 and/or IPv6 addresses (for current moment we support only IPv4)
-
-```
-sudo /opt/cellframe-node/bin/cellframe-node-cli net -net minkowski get status
-```
-
-It should print smth like this
-```
-Network "minkowski" has state NET_STATE_SYNC_CHAINS (target state NET_STATE_ONLINE), active links 3 from 4, cur node address 374C::CEB5::6740::D93B
-```
-
-#### Publish IP address in nodelist
-
-Look at the end of address, thats you node address, ```374C::CEB5::6740::D93B``` use it to update information about your node, as in example below:
-```
-sudo /opt/cellframe-node/bin/cellframe-node-cli node add -net minkowski -addr 374C::CEB5::6740::D93B -cell 0x0000000000000001 -ipv4 5.89.17.176
-```
-
-Here is cell `0x0000000000000001` used by default until we haven't finished cell autoselection. Then ipv4 address is `5.89.17.176` replace it with your public IPv4 address. Same could be added ipv6 address with argument `-ipv6`
-
-
-#### Create order for VPN service 
-
-To say world that you have VPN service you need to place order. First lets see the market, what orders are already present:
-```
-sudo /opt/cellframe-node/bin/cellframe-node-cli net_srv -net KelVPN order find -srv_uid 0x0000000000000001 -direction sell
-```
-
-It should print list if you've syncronized well before (should happens automatically by default)
-Anyway, lets create our order, changing price in it if you see in list thats market changed and you need to change prices as well.
-Here is exmaple based on our pricelist in previous examples:
-```sudo /opt/cellframe-node/bin/cellframe-node-cli net_srv -net KelVPN order create -direction sell -srv_uid 1 -price_unit SEC -price_token KEL -price 100 -units 3600 -node_addr 374C::CEB5::6740::D93B -cert my_awesome_cert -region Russia -continent Europe```
-
-And then you just wait some for network synchronisation and your order will see everybody. Next restart your node. Provide the hash of your order to the network administrator so that your node appears in the clients list of servers.
-
-
-Description of arguments
-* ```-direction``` buy or sell, for VPN service publishing it must be ```sell```
-* ```-srv_uid``` Service UID, for VPN service set ```1```
-* ```-price_unit``` Set SEC for Seconds
-* ```-price_token``` Token ticker
-* ```-units``` The number of units in one portion of the service, in this example 3600 seconds
-* ```-price``` Price for the number of units specified in the parameter -units. In this example 100 datoshi for 3600 seconds of service. To share VPN service for free set this field to 0.
-* ```-node_addr``` Address of node
-* ```-cert``` Certificate of master node
-* ```-region``` The region in which the node is located
-* ```-continent```  The continent in which the node is located
-
-More details about order operations you could find with call ```sudo /opt/cellframe-node/bin/cellframe-node-cli help net_srv```
-More details about cellframe node commands in call ```sudo /opt/cellframe-node/bin/cellframe-node-cli help```
-
-# SubZero testnet
-
-## Create wallet and token request
-
-1. Install node according instructions above.
-2. Create wallet
-   
-```
-    cellframe-node-cli wallet new -w subzero_wallet
-    Wallet 'subzero_wallet' (type=sig_dil) successfully created
-```
-
-3. Get wallet address:
-   
-```
-cellframe-node-cli wallet info -w subzero_wallet -net subzero 
-addr: mJUUJk6Yk2gBSTjcDHXxAerggncSK7DP8ZViVG2zrtbuW6uiCtTvXXn9kdcoBadGeBiujC7VsfemGv5BLbq2zcxoCR8GVRKfCmLtaedd
-network: subzero
-balance: 0
-```
-
-4. Send wallet address and request for tCELL amount of money to telegram channel: t.me/cellframe_dev_en
-5. Waiting for answer from admin and execute command for network chains and gdb syncronization:
-
-```cellframe-node-cli net sync all -net subzero```
-
-6. See wallet balance:
-   
-```
-cellframe-node-cli wallet info -w subzero_wallet -net subzero 
-wallet: subzero_wallet
-addr: mJUUJk6Yk2gBSTjcDHXxAerggncSK7DP8ZViVG2zrtbuW6uiCtTvXXn9kdcoBadGeBiujC7VsfemGv5BLbq2zcxoCR8GVRKfCmLtaedd
-network: subzero
-balance:
-	5500000.000000000 (5500000000000000) tCELL
-```
-
-## Balance replenishment 
-
-If you want increase amount of tCell on your wallet, you can wrote about it to SubZero admin.
-
-## Tokens transfer
-
-1. You can transfer tokens from your wallet to other wallet. For doing this you need to know address of 2nd wallet. Execute command
-
-```
-cellframe-node-cli tx_create -net subzero -chain support -from_wallet subzero_wallet -to_addr rTDbDdeStfpodpLUevvYaxJBh2k739fjwusqtmAU72VoUCm88ERPw555jHXtrkoEGJfYEZ7Mmwssc3ajijG9eEqEZxV2FmZvYcvnAVZz -value 32100000
-        transfer=Ok
-        tx_hash=0x4E6D540F86CD46CBFA551F219A04BA2248FF474BB795EB5B2C524299458AD709
-```
-
-- to_addr - address of 2nd wallet (you can see it using command ```cellframe-node-cli wallet info -w <wallet_name> -net subzero ```)
-- value - amount of tokens
-
-2. Execute command for database syncing
-
-```cellframe-node-cli net sync all -net subzero```
-
-3. Waiting for a while root node have processed you request
-4. Don't create more then one request on balance changing, until you get confirmation about processing current request. That requests will not be processed (it can be fixed in future)
-      
-and see your updated balance
-
-```cellframe-node-cli wallet info -w subzero_wallet -net subzero``` 
-
-# Node notes
-
-1. Token declaration operations, executing on node client (token_decl command) will be approved manually.
-2. Token emission operations (token_emit command) will be processing automatically only for token owners.
-3. Transactions (tx_create command) will be automatically processing as usual.
-
-#### Remove cellframe-node
-
-In order to remove cellframe-node, use the following command
-```
-sudo apt-get remove cellframe-node
-```
+See [LICENSE](LICENSE).
