@@ -20,7 +20,14 @@ jobs:
         env:
           CI_TOKEN: ${{ secrets.CI_TRIGGER_TOKEN }}
           BRANCH: ${{ github.ref_name }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
+          # The header promised the skip marker; nothing honoured it, so every
+          # doc/CI-only push started a full build and publish.
+          if printf '%s' "${COMMIT_MSG:-}" | grep -qi '\[skip ci\]'; then
+            echo "[skip ci] in the commit message, nothing dispatched"
+            exit 0
+          fi
           curl -fsS -o /dev/null -w "node-ci dispatch for ${BRANCH}: HTTP %{http_code}\n" -X POST \
             -H "Authorization: token ${CI_TOKEN}" -H "Content-Type: application/json" \
             -d "{\"ref\":\"master\",\"inputs\":{\"build_type\":\"rwd\",\"node_ref\":\"${BRANCH}\",\"publish\":\"true\"}}" \

@@ -135,7 +135,12 @@ install_python_packages() {
                 echo "[*] Installing: $wheel_name"
                 
                 # Install with detailed error logging
-                if "$PYTHON_PIP" install "$wheel_file" --force-reinstall 2>&1; then
+                # Offline, order-independent install: every dependency is shipped as a
+                # wheel in this directory. Without --no-index pip tries to resolve
+                # them from PyPI while the node may be firewalled, and the file
+                # order (requests before urllib3) makes it reach out even when the
+                # wheels are right there. --find-links satisfies them locally.
+                if "$PYTHON_PIP" install --no-index --find-links "$DAP_PREFIX/share/wheels" "$wheel_file" --force-reinstall 2>&1; then
                     echo "[+] Successfully installed: $wheel_name"
                     installed_count=$((installed_count + 1))
                 else
