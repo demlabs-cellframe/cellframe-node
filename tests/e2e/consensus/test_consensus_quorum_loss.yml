@@ -44,14 +44,18 @@ setup:
   - cli: "tx_create -net {{network_name}} -chain main -token {{native_ticker}} -from_wallet {{network_name}}_root_0 -to_addr {{ql_sender_addr}} -value {{funding_value}} -fee {{fee_value}}"
     node: node-1
     save_hash: ql_funding_hash
-  - if: "ql_funding_hash"
-    then:
-      - wait_for_datum: "{{ql_funding_hash}}"
-        node: "{{first_master}}"
-        network: "{{network_name}}"
-        chain: main
-        timeout_total: 180
-        timeout_mempool: 60
+  - wait_for_datum: "{{ql_funding_hash}}"
+    node: "{{first_master}}"
+    network: "{{network_name}}"
+    chain: main
+    timeout_total: 180
+    timeout_mempool: 60
+
+  # node-5 is the second master in this scenario, not the node identity key.
+  - tool: "cert pkey show {{network_name}}.master.pvt.1"
+    node: node-5
+    save: ql_recovered_signer
+    save_regex: '(?m)^\s*(0x[0-9A-Fa-f]{64})\s*$'
 
 test:
   # ================================================================
@@ -62,21 +66,8 @@ test:
       - cli: "block count -net {{network_name}} -chain main"
         node: "{{first_master}}"
         save: baseline_blocks
-        expect: any
-      - print: "Baseline block count: {{baseline_blocks}}"
-
-      - wait: block_created
-        node: "{{first_master}}"
-        network: "{{network_name}}"
-        chain: main
-        min_blocks: 1
-        timeout: 180
-
-      - cli: "block count -net {{network_name}} -chain main"
-        node: "{{first_master}}"
-        save: baseline_blocks_after
-        expect: any
-      - print: "Blocks after baseline wait: {{baseline_blocks_after}}"
+        save_regex: '(\d+)\s*$'
+      - bash: test "{{baseline_blocks}}" -gt 0
 
   # ================================================================
   # Phase 2: Stop 1st validator (3→2, quorum maintained)
@@ -89,32 +80,20 @@ test:
 
       - wait: "20s"
 
-      - wait: block_created
-        node: "{{first_master}}"
-        network: "{{network_name}}"
-        chain: main
-        min_blocks: 1
-        timeout: 240
-
-      - cli: "block count -net {{network_name}} -chain main"
-        node: "{{first_master}}"
-        save: blocks_n_minus_1
-        expect: any
-      - print: "Blocks with 2 validators (should increase): {{blocks_n_minus_1}}"
-
       - cli: "tx_create -net {{network_name}} -chain main -token {{native_ticker}} -from_wallet ql_sender -to_addr {{ql_receiver_addr}} -value {{tx_value}} -fee {{fee_value}}"
         node: node-1
         save_hash: tx_n_minus_1_hash
-      - if: "tx_n_minus_1_hash"
-        then:
-          - wait_for_datum: "{{tx_n_minus_1_hash}}"
-            node: "{{first_master}}"
-            network: "{{network_name}}"
-            chain: main
-            timeout_total: 300
-            timeout_mempool: 180
-            save_status: tx_n_minus_1_status
-          - print: "TX with 2 validators confirmed: {{tx_n_minus_1_status}}"
+      - wait_for_datum: "{{tx_n_minus_1_hash}}"
+        node: "{{first_master}}"
+        network: "{{network_name}}"
+        chain: main
+        timeout_total: 300
+        timeout_mempool: 180
+      - cli: "block count -net {{network_name}} -chain main"
+        node: "{{first_master}}"
+        save: blocks_n_minus_1
+        save_regex: '(\d+)\s*$'
+      - bash: test "{{blocks_n_minus_1}}" -gt "{{baseline_blocks}}"
 
   # ================================================================
   # Phase 3: Stop 2nd validator (2→1, quorum LOST)
@@ -132,14 +111,6 @@ test:
         save: blocks_before_quorum_loss
         save_regex: '(\d+)\s*$'
 
-      - wait: "60s"
-
-      - cli: "block count -net {{network_name}} -chain main"
-        node: "{{first_master}}"
-        save: blocks_after_quorum_loss
-        save_regex: '(\d+)\s*$'
-      - bash: test "{{blocks_before_quorum_loss}}" -eq "{{blocks_after_quorum_loss}}"
-
   # ================================================================
   # Phase 4: TX under no quorum — should go to mempool, not confirm
   # ================================================================
@@ -147,19 +118,29 @@ test:
     steps:
       - cli: "tx_create -net {{network_name}} -chain main -token {{native_ticker}} -from_wallet ql_sender -to_addr {{ql_receiver_addr}} -value {{tx_value}} -fee {{fee_value}}"
         node: node-1
-        save: ql_pending_tx_result
         save_hash: ql_pending_tx_hash
-        expect: any
-      - print: "TX submit during no quorum: {{ql_pending_tx_result}}"
-      - print: "Pending TX hash: {{ql_pending_tx_hash}}"
-
-      - wait: "10s"
-
-      - cli: "mempool count -net {{network_name}} -chain main"
+      - wait: cli
+        cmd: "mempool check -net {{network_name}} -chain main -datum {{ql_pending_tx_hash}}"
         node: "{{first_master}}"
-        save: mempool_no_quorum
-        expect: any
-      - print: "Mempool count during no quorum (should be > 0): {{mempool_no_quorum}}"
+        contains: "source: mempool"
+        timeout: 60
+        interval: 3
+
+      - wait: "60s"
+      - cli: "mempool check -net {{network_name}} -chain main -datum {{ql_pending_tx_hash}}"
+        node: "{{first_master}}"
+        contains: "source: mempool"
+        not_contains: "status: hole"
+      - cli: "block find -net {{network_name}} -chain main -datum {{ql_pending_tx_hash}}"
+        node: "{{first_master}}"
+        save: ql_unconfirmed_count
+        save_regex: '(?im)^\s*total:\s*(\d+)\s*$'
+      - bash: test "{{ql_unconfirmed_count}}" -eq 0
+      - cli: "block count -net {{network_name}} -chain main"
+        node: "{{first_master}}"
+        save: blocks_after_quorum_loss
+        save_regex: '(\d+)\s*$'
+      - bash: test "{{blocks_before_quorum_loss}}" -eq "{{blocks_after_quorum_loss}}"
 
   # ================================================================
   # Phase 5: Restore 1 validator (1→2, quorum restored)
@@ -181,29 +162,33 @@ test:
         timeout: 180
         interval: 5
 
-      - wait: block_created
+      - wait_for_datum: "{{ql_pending_tx_hash}}"
         node: "{{first_master}}"
         network: "{{network_name}}"
         chain: main
-        min_blocks: 1
-        timeout: 300
+        timeout_total: 300
+        timeout_mempool: 120
 
-      - cli: "block count -net {{network_name}} -chain main"
+      - cli: "block find -net {{network_name}} -chain main -datum {{ql_pending_tx_hash}}"
         node: "{{first_master}}"
-        save: blocks_quorum_restored
-        save_regex: '(\d+)\s*$'
-      - bash: test "{{blocks_quorum_restored}}" -gt "{{blocks_after_quorum_loss}}"
+        save_hash: ql_recovery_block
+        save_map:
+          ql_recovery_block_count: '(?im)^\s*total:\s*(\d+)\s*$'
+      - bash: test "{{ql_recovery_block_count}}" -eq 1
+      - cli: "block dump -net {{network_name}} -chain main -hash {{ql_recovery_block}}"
+        node: "{{first_master}}"
+        contains: "pkey_hash: {{ql_recovered_signer}}"
+        save_map:
+          ql_recovery_height: '(?im)^\s*(?:block number|block_num):\s*(\d+)\s*$'
+      - bash: test "{{ql_recovery_height}}" -gt "{{blocks_after_quorum_loss}}"
 
-      - if: "ql_pending_tx_hash"
-        then:
-          - wait_for_datum: "{{ql_pending_tx_hash}}"
-            node: "{{first_master}}"
-            network: "{{network_name}}"
-            chain: main
-            timeout_total: 600
-            timeout_mempool: 300
-            save_status: pending_tx_confirmed
-          - print: "Pending TX confirmed after quorum restored: {{pending_tx_confirmed}}"
+      # Resolve the canonical block by height on the recovered node too.
+      - wait: cli
+        cmd: "block dump -net {{network_name}} -chain main -num {{ql_recovery_height}}"
+        node: node-5
+        contains: "hash: {{ql_recovery_block}}"
+        timeout: 120
+        interval: 3
 
   # ================================================================
   # Phase 6: Full recovery — restart remaining stopped validator
@@ -233,8 +218,8 @@ test:
           - cli: "block count -net {{network_name}} -chain main"
             node: "{{_node}}"
             save: _final_bc
-            expect: any
-          - print: "[{{_node}}] final block count: {{_final_bc}}"
+            save_regex: '(\d+)\s*$'
+          - bash: test "{{_final_bc}}" -ge "{{ql_recovery_height}}"
 
       - for: _node
         in: "{{master_nodes}}"
