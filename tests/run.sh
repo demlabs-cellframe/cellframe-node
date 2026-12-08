@@ -44,6 +44,7 @@ STAGE_ENV_CONFIG="$SCRIPT_DIR/stage-env.cfg"
 # Test directories
 STAGE_ENV_BASE_TESTS="$SCRIPT_DIR/stage-env/tests/base"
 FUNCTIONAL_TESTS="$SCRIPT_DIR/functional"
+E2E_TESTS="$SCRIPT_DIR/e2e"
 SCENARIOS_TESTS="$SCRIPT_DIR/scenarios"
 
 # Build directories
@@ -117,18 +118,20 @@ if [ -f "$PROJECT_ROOT/CMakeLists.txt" ] && grep -q "cellframe-node" "$PROJECT_R
     
     # Create test_build directory
     mkdir -p "$TEST_BUILD_DIR"
+    TEST_BUILD_DIR=$(mktemp -d "$TEST_BUILD_DIR/run.XXXXXX")
     cd "$TEST_BUILD_DIR"
-    
-    # Configure with CMake (Debug mode for testing)
-    info "Configuring with CMake (Debug mode)..."
-    cmake -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTS=On .. || {
+
+    # SDK test defines change consensus startup. The stage must run the
+    # production code paths, not the binaries built for CTest.
+    info "Configuring with CMake (RelWithDebInfo, SDK tests disabled)..."
+    cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_CELLFRAME_NODE_TESTS=OFF -DBUILD_CELLFRAME_SDK_TESTS=OFF "$PROJECT_ROOT" || {
         error "CMake configuration failed"
         exit 1
     }
     
     # Build
     info "Building cellframe-node..."
-    make -j$(nproc) cellframe-node || {
+    cmake --build . -j "$(nproc)" --target cellframe-node cellframe-node-cli cellframe-node-tool cellframe-node-config || {
         error "Build failed"
         exit 1
     }
@@ -140,45 +143,33 @@ if [ -f "$PROJECT_ROOT/CMakeLists.txt" ] && grep -q "cellframe-node" "$PROJECT_R
         exit 1
     }
     
-    # Find the generated .deb package
-    DEB_PACKAGE=$(find "$TEST_BUILD_DIR" -maxdepth 1 -name "cellframe-node*.deb" -type f | head -n 1)
-    
-    if [ -z "$DEB_PACKAGE" ]; then
-        error "No .deb package found after build"
+    packages=("$TEST_BUILD_DIR"/cellframe-node*.deb)
+    if [ "${#packages[@]}" -ne 1 ] || [ ! -f "${packages[0]}" ]; then
+        error "Expected exactly one node package from this build"
         exit 1
     fi
-    
+    DEB_PACKAGE=${packages[0]}
     success "Package created: $(basename "$DEB_PACKAGE")"
-    
-    # Update stage-env.cfg to use local package
-    if [ -f "$STAGE_ENV_CONFIG" ]; then
-        info "Updating stage-env.cfg with local package path..."
-        
-        # Create temporary config with updated node_source
-        python3 -c "
-import configparser
-config = configparser.ConfigParser()
-config.read('$STAGE_ENV_CONFIG')
+    sha256sum "$DEB_PACKAGE"
 
+    GENERATED_CONFIG="$TEST_BUILD_DIR/stage-env.cfg"
+    python3 - "$STAGE_ENV_CONFIG" "$GENERATED_CONFIG" "$DEB_PACKAGE" <<'PY'
+import configparser
+import sys
+
+source, target, package = sys.argv[1:]
+config = configparser.ConfigParser()
+with open(source) as stream:
+    config.read_file(stream)
 if not config.has_section('node_source'):
     config.add_section('node_source')
-
 config.set('node_source', 'type', 'local')
-config.set('node_source', 'local_path', '$DEB_PACKAGE')
-
-with open('$STAGE_ENV_CONFIG', 'w') as f:
-    config.write(f)
-" || {
-            warning "Failed to update stage-env.cfg automatically"
-            info "Please update [node_source] section manually:"
-            info "  type = local"
-            info "  local_path = $DEB_PACKAGE"
-        }
-        
-        success "stage-env.cfg updated to use local package"
-    else
-        warning "stage-env.cfg not found at $STAGE_ENV_CONFIG"
-    fi
+config.set('node_source', 'local_path', package)
+config.remove_option('node_source', 'checksum')
+with open(target, 'w') as stream:
+    config.write(stream)
+PY
+    STAGE_ENV_CONFIG=$GENERATED_CONFIG
     
     cd "$PROJECT_ROOT"
 else
@@ -212,41 +203,22 @@ if $RUN_E2E; then
         error "stage-env wrapper not found or not executable"
         E2E_EXIT=1
     else
-        # Start stage environment with config
-        info "Starting stage environment..."
-        "$STAGE_ENV_WRAPPER" --config="$STAGE_ENV_CONFIG" start --wait || E2E_EXIT=$?
-        
-        if [ $E2E_EXIT -eq 0 ]; then
-            success "Stage environment started"
-            
-            # Collect E2E test directories
-            TEST_DIRS=()
-            
-            # Add stage-env base tests
-            if [ -d "$STAGE_ENV_BASE_TESTS" ]; then
-                TEST_DIRS+=("$STAGE_ENV_BASE_TESTS")
-            fi
-            
-            # Add scenarios tests if exist
-            if [ -d "$SCENARIOS_TESTS" ]; then
-                TEST_DIRS+=("$SCENARIOS_TESTS")
-            fi
-            
-            # Run E2E tests through stage-env
-            if [ ${#TEST_DIRS[@]} -gt 0 ]; then
-                info "Running E2E test scenarios..."
-                "$STAGE_ENV_WRAPPER" --config="$STAGE_ENV_CONFIG" run-tests "${TEST_DIRS[@]}" || E2E_EXIT=$?
-            else
-                warning "No E2E test directories found"
-                info "Expected: $SCENARIOS_TESTS (YAML scenarios - phase 14.5.8)"
-            fi
-            
-            # Stop environment
-            info "Stopping stage environment..."
-            "$STAGE_ENV_WRAPPER" --config="$STAGE_ENV_CONFIG" stop || true
-            success "Stage environment stopped"
+        TEST_DIRS=()
+        if [ -d "$STAGE_ENV_BASE_TESTS" ]; then
+            TEST_DIRS+=("$STAGE_ENV_BASE_TESTS")
+        fi
+        if [ -f "$E2E_TESTS/suite.yml" ]; then
+            TEST_DIRS+=("$E2E_TESTS")
         else
-            error "Failed to start stage environment"
+            error "Missing E2E suite: $E2E_TESTS/suite.yml"
+            E2E_EXIT=1
+        fi
+        if [ -d "$SCENARIOS_TESTS" ]; then
+            TEST_DIRS+=("$SCENARIOS_TESTS")
+        fi
+        # run-tests already owns starting and stopping the environment.
+        if [ "$E2E_EXIT" -eq 0 ]; then
+            "$STAGE_ENV_WRAPPER" --config="$STAGE_ENV_CONFIG" run-tests "${TEST_DIRS[@]}" || E2E_EXIT=$?
         fi
     fi
 fi

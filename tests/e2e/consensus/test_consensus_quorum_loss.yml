@@ -121,24 +121,24 @@ test:
   # ================================================================
   - name: "Phase 3: Stop 2nd validator — quorum lost (1 < min=2)"
     steps:
-      - cli: "block count -net {{network_name}} -chain main"
-        node: "{{first_master}}"
-        save: blocks_before_quorum_loss
-        expect: any
-      - print: "Blocks before quorum loss: {{blocks_before_quorum_loss}}"
-
       - print: "Stopping validator node-5 — quorum will be lost..."
       - docker_op: stop
         services: ["node-5"]
+
+      # Let the surviving node finish receiving any block already committed.
+      - wait: "15s"
+      - cli: "block count -net {{network_name}} -chain main"
+        node: "{{first_master}}"
+        save: blocks_before_quorum_loss
+        save_regex: '(\d+)\s*$'
 
       - wait: "60s"
 
       - cli: "block count -net {{network_name}} -chain main"
         node: "{{first_master}}"
         save: blocks_after_quorum_loss
-        expect: any
-      - print: "Blocks after 60s with no quorum: {{blocks_after_quorum_loss}}"
-      - print: ">>> EXPECT: blocks_before == blocks_after (no new blocks without quorum)"
+        save_regex: '(\d+)\s*$'
+      - bash: test "{{blocks_before_quorum_loss}}" -eq "{{blocks_after_quorum_loss}}"
 
   # ================================================================
   # Phase 4: TX under no quorum — should go to mempool, not confirm
@@ -191,8 +191,8 @@ test:
       - cli: "block count -net {{network_name}} -chain main"
         node: "{{first_master}}"
         save: blocks_quorum_restored
-        expect: any
-      - print: "Blocks after quorum restored (should increase): {{blocks_quorum_restored}}"
+        save_regex: '(\d+)\s*$'
+      - bash: test "{{blocks_quorum_restored}}" -gt "{{blocks_after_quorum_loss}}"
 
       - if: "ql_pending_tx_hash"
         then:
