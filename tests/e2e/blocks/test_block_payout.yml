@@ -1,0 +1,244 @@
+name: Canonical Block Reward and Fee Payouts
+description: >
+  Collect an ordinary signer reward and validator fees from a canonical ESBOCS
+  block. Verify both claims in the canonical chain and ledger, assert exact
+  native-token credits, and repeat the same claims before and after restart.
+tags: [e2e, blocks, esbocs, payout]
+
+variables:
+  # Raw datoshi. The preset is large enough for a positive per-signature
+  # reward even on a short block interval; the oracle is the actual block.
+  payout_base_reward: "120000000000000000000"
+  payout_seed_value: "1000000000000000000"
+  payout_seed_fee: "2000000000000000000"
+  payout_claim_fee: "200000000000000000"
+  payout_fixture_saved: false
+
+setup:
+  - wait_network: online
+    nodes: "{{all_nodes}}"
+    timeout: 180
+
+  # The default genesis has no preset reward. Use the supported chain config
+  # for this fixture only: reverting it without reverting the chain would make
+  # the reward transaction unreplayable for subsequent scenarios.
+  - snapshot: create
+    name: block_payout_before
+  - set: payout_fixture_saved
+    value: "True"
+    eval: true
+  - wait_network: online
+    nodes: "{{all_nodes}}"
+    timeout: 180
+  - for: payout_node
+    in: "{{all_nodes}}"
+    steps:
+      - bash: |
+          set -eu
+          dir='/opt/cellframe-node/etc/network/{{network_name}}/main.cfg.d'
+          mkdir -p "$dir"
+          printf '[esbocs]\npreset_reward=%s\nfee_addr=\n' '{{payout_base_reward}}' > "$dir/zz-block-payout.cfg"
+        node: "{{payout_node}}"
+  - docker_op: restart
+    services: "{{all_nodes}}"
+  - wait_network: online
+    nodes: "{{all_nodes}}"
+    timeout: 180
+
+  - for: payout_node
+    in: "{{master_nodes}}"
+    steps:
+      - cli: "block autocollect status -net {{network_name}} -chain main"
+        node: "{{payout_node}}"
+        contains: "is inactive"
+
+  - python: |
+      from uuid import uuid4
+      ctx.set_variable('payout_wallet_prefix', 'blkpay_' + uuid4().hex[:12])
+  - for: payout_kind
+    in: [seed, reward, fee]
+    steps:
+      - cli: "wallet new -w {{payout_wallet_prefix}}_{{payout_kind}} -sign sig_dil"
+        node: "{{first_root}}"
+      - cli: "wallet info -w {{payout_wallet_prefix}}_{{payout_kind}} -net {{network_name}}"
+        node: "{{first_root}}"
+        save_wallet: "payout_{{payout_kind}}_addr"
+        contains: '(?m)^\s*balance: 0\s*$'
+
+  # Resolve the proposing validator by its certification key, not node identity.
+  - python: |
+      ctx.set_variable('payout_master_indices', list(range(len(ctx.get_variable('master_nodes')))))
+      ctx.set_variable('payout_signers', {})
+  - for: payout_i
+    in: "{{payout_master_indices}}"
+    steps:
+      - set: payout_node
+        value: "master_nodes[int(payout_i)]"
+        eval: true
+      - tool: "cert pkey show {{network_name}}.master.pvt.{{payout_i}}"
+        node: "{{payout_node}}"
+        save: payout_pkey
+        save_regex: '(?m)^\s*(0x[0-9a-fA-F]{64})\s*$'
+      - python: |
+          pkey = ctx.get_variable('payout_pkey').lower()
+          signers = ctx.get_variable('payout_signers')
+          assert pkey and pkey not in signers, 'Missing or duplicate master signing key'
+          signers[pkey] = (ctx.get_variable('payout_i'), ctx.get_variable('payout_node'))
+
+test:
+  - group: Produce a canonical fee-bearing source block
+    steps:
+      - cli: "tx_create -net {{network_name}} -chain main -token {{native_ticker}} -from_wallet {{network_name}}_root_0 -to_addr {{payout_seed_addr}} -value {{payout_seed_value}} -fee {{payout_seed_fee}}"
+        node: "{{first_root}}"
+        save_hash: payout_seed_tx
+      - wait: cli
+        cmd: "block find -net {{network_name}} -chain main -datum {{payout_seed_tx}}"
+        node: "{{first_root}}"
+        contains: '(?m)^\s*total: 1\s*$'
+        save: payout_source_block
+        save_regex: '(?m)^\s*(0x[0-9a-fA-F]{64})\s*$'
+        timeout: 180
+      - cli: "ledger info -net {{network_name}} -hash {{payout_seed_tx}}"
+        node: "{{first_root}}"
+        contains: '(?m)^\s*status: ACCEPTED\s*$'
+      - python: |
+          assert ctx.get_variable('payout_source_block'), 'No canonical source block hash'
+      - cli: "block dump -net {{network_name}} -chain main -hash {{payout_source_block}}"
+        node: "{{first_root}}"
+        save: payout_source_dump
+      - python: |
+          import re
+          dump = ctx.get_variable('payout_source_dump')
+          # The block signature rows carry reward.value in raw datoshi. Use
+          # the first signature, which is also entitled to the block's fees.
+          signer = re.search(
+              r'(?im)^[ \t]*(?:sig_)?pkey_hash: (0x[0-9a-f]{64})[ \t]*\n'
+              r'[ \t]*reward:[ \t]*\n[ \t]*coins: [^\n]+\n[ \t]*value: (\d+)[ \t]*$', dump)
+          assert signer, 'No first-signer reward in canonical block dump'
+          signer_i, signer_node = ctx.get_variable('payout_signers')[signer[1].lower()]
+          ctx.set_variable('payout_signer_node', signer_node)
+          ctx.set_variable('payout_signer_cert', ctx.get_variable('network_name') + f'.master.pvt.{signer_i}')
+          ctx.set_variable('payout_reward_gross', int(signer[2]))
+
+          # Each accepted transfer contributes its first validator fee output.
+          # Read the entire source block, so unrelated transactions sharing the
+          # block cannot skew the expected payout. No prior claim can spend these
+          # outputs: the block just formed and auto-collection is disabled.
+          datums = re.split(r'(?m)^[ \t]*type_id: [^\n]+\n', dump)
+          fees = {}
+          for datum in datums[1:]:
+              header = re.search(r'(?m)^([ \t]*)(?:Datum|datum):[ \t]*$', datum)
+              if not header:
+                  continue
+              fields = r'(?m)^' + header[1] + '    '
+              if not re.search(fields + r'status: ACCEPTED[ \t]*$', datum):
+                  continue
+              tx_hash = re.search(fields + r'hash: (0x[0-9a-fA-F]{64})[ \t]*$', datum)
+              fee = re.search(r'(?m)^[ \t]*value: (\d+)[ \t]*\n'
+                              r'[ \t]*subtype: DAP_CHAIN_TX_OUT_COND_SUBTYPE_FEE[ \t]*$', datum)
+              if tx_hash and fee:
+                  fees[tx_hash[1].lower()] = int(fee[1])
+          assert fees.get(ctx.get_variable('payout_seed_tx').lower()) == int(ctx.get_variable('payout_seed_fee')), 'Source transfer fee missing or not exact'
+          ctx.set_variable('payout_fee_gross', sum(fees.values()))
+      - wait: cli
+        cmd: "block find -net {{network_name}} -chain main -datum {{payout_seed_tx}}"
+        node: "{{payout_signer_node}}"
+        contains: "{{payout_source_block}}"
+        timeout: 120
+      - cli: "net get fee -net {{network_name}}"
+        node: "{{payout_signer_node}}"
+        save: payout_net_fee
+        save_regex: '(?m)^\s*network:\s*\n[ \t]*coins: [^\n]+\n[ \t]*balance: (\d+)[ \t]*$'
+      - python: |
+          # This fixture uses PoA validators with no sovereign tax. Both kinds
+          # of claims deduct the explicit validator fee and the network fee.
+          deduction = int(ctx.get_variable('payout_claim_fee')) + int(ctx.get_variable('payout_net_fee'))
+          for kind in ('reward', 'fee'):
+              expected = ctx.get_variable(f'payout_{kind}_gross') - deduction
+              assert expected > 0, f'{kind} must produce a positive net payout'
+              ctx.set_variable(f'payout_{kind}_expected', expected)
+
+  - group: Collect reward and fees and verify exact canonical credits
+    steps:
+      - for: payout_kind
+        in: [reward, fee]
+        steps:
+          - python: |
+              kind = ctx.get_variable('payout_kind')
+              ctx.set_variable('payout_addr', ctx.get_variable(f'payout_{kind}_addr'))
+              ctx.set_variable('payout_expected', ctx.get_variable(f'payout_{kind}_expected'))
+          - cli: &collect "block {{payout_kind}} collect -net {{network_name}} -chain main -cert {{payout_signer_cert}} -addr {{payout_addr}} -hashes {{payout_source_block}} -fee {{payout_claim_fee}}"
+            node: "{{payout_signer_node}}"
+            contains: "TX for {{payout_kind}} collection created successfully"
+            save_hash: payout_claim_tx
+          - for: payout_node
+            in: "[payout_signer_node, first_root]"
+            steps:
+              - wait: cli
+                cmd: &find_claim "block find -net {{network_name}} -chain main -datum {{payout_claim_tx}}"
+                node: "{{payout_node}}"
+                contains: '(?m)^\s*total: 1\s*$'
+                save: "payout_claim_block_{{payout_node}}"
+                save_regex: '(?m)^\s*(0x[0-9a-fA-F]{64})\s*$'
+                timeout: 180
+              - cli: &claim_ledger "ledger info -net {{network_name}} -hash {{payout_claim_tx}}"
+                node: "{{payout_node}}"
+                contains: '(?m)^\s*status: ACCEPTED\s*$'
+              - cli: &payout_balance "wallet info -net {{network_name}} -addr {{payout_addr}}"
+                node: "{{payout_node}}"
+                contains: &exact_balance '(?m)^\s*datoshi: {{payout_expected}}\s*\n[ \t]*token:\s*\n[ \t]*ticker: {{native_ticker}}[ \t]*$'
+          - python: |
+              signer_block = ctx.get_variable('payout_claim_block_' + ctx.get_variable('payout_signer_node'))
+              root_block = ctx.get_variable('payout_claim_block_' + ctx.get_variable('first_root'))
+              assert signer_block and signer_block == root_block, 'Claim is not in the same canonical block on both nodes'
+              kind = ctx.get_variable('payout_kind')
+              ctx.set_variable(f'payout_{kind}_tx', ctx.get_variable('payout_claim_tx'))
+              ctx.set_variable(f'payout_{kind}_block', signer_block)
+
+  - group: Confirm repeat claims do not credit again across restart
+    steps:
+      - for: payout_phase
+        in: [before_restart, after_restart]
+        steps:
+          - if: "payout_phase == 'after_restart'"
+            then:
+              - docker_op: restart
+                services: ["{{payout_signer_node}}"]
+              - wait_network: online
+                nodes: ["{{payout_signer_node}}"]
+                timeout: 180
+          - for: payout_kind
+            in: [reward, fee]
+            steps:
+              - python: |
+                  kind = ctx.get_variable('payout_kind')
+                  for field in ('addr', 'expected'):
+                      ctx.set_variable(f'payout_{field}', ctx.get_variable(f'payout_{kind}_{field}'))
+                  ctx.set_variable('payout_claim_tx', ctx.get_variable(f'payout_{kind}_tx'))
+                  ctx.set_variable('payout_claim_block', ctx.get_variable(f'payout_{kind}_block'))
+              - cli: *find_claim
+                node: "{{payout_signer_node}}"
+                contains: "{{payout_claim_block}}"
+              - cli: *claim_ledger
+                node: "{{payout_signer_node}}"
+                contains: '(?m)^\s*status: ACCEPTED\s*$'
+              - cli: *collect
+                node: "{{payout_signer_node}}"
+                # Match the node reply, not an arbitrary command/transport error.
+                contains: "Can't create {{payout_kind}} collect TX"
+                not_contains: "created successfully"
+              - for: payout_node
+                in: "[payout_signer_node, first_root]"
+                steps:
+                  - cli: *payout_balance
+                    node: "{{payout_node}}"
+                    contains: *exact_balance
+
+teardown:
+  - if: "payout_fixture_saved"
+    then:
+      - snapshot: restore
+        name: block_payout_before
+        wait_ready: true
+      - snapshot: delete
+        name: block_payout_before

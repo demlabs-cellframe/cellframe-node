@@ -509,7 +509,10 @@ int main( int argc, const char **argv )
         DAP_DELETE(l_plugins_path_default);
     }
 
-    dap_chain_net_load_all();
+    if (dap_chain_net_load_all()) {
+        log_it(L_CRITICAL, "Can't load the configured chain networks");
+        return -65;
+    }
 
     // Must run after networks/chains are loaded (dap_chain_net_iter_start()
     // needs something to iterate); non-fatal if it can't find any TX chains,
