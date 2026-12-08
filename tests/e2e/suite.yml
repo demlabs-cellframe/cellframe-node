@@ -24,8 +24,9 @@ scenarios:
   - transactions/test_tx_propagation.yml
   - transactions/test_conditional_tx.yml
 
-  # Blocks — production, content verification, sync
+  # Blocks — production, payouts, content verification, sync
   - blocks/test_block_production.yml
+  - blocks/test_block_payout.yml
   - blocks/test_block_sync.yml
 
   # Voting
