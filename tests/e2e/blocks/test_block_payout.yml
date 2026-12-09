@@ -22,6 +22,8 @@ setup:
   # The default genesis has no preset reward. Use the supported chain config
   # for this fixture only: reverting it without reverting the chain would make
   # the reward transaction unreplayable for subsequent scenarios.
+  - python: |
+      assert ctx.snapshot_manager.mode.value in ('filesystem', 'squashfs'), 'Payout fixture requires a data-and-config snapshot backend'
   - snapshot: create
     name: block_payout_before
   - set: payout_fixture_saved
@@ -30,15 +32,11 @@ setup:
   - wait_network: online
     nodes: "{{all_nodes}}"
     timeout: 180
-  - for: payout_node
-    in: "{{all_nodes}}"
-    steps:
-      - bash: |
-          set -eu
-          dir='/opt/cellframe-node/etc/network/{{network_name}}/main.cfg.d'
-          mkdir -p "$dir"
-          printf '[esbocs]\npreset_reward=%s\nfee_addr=\n' '{{payout_base_reward}}' > "$dir/zz-block-payout.cfg"
-        node: "{{payout_node}}"
+  - config: "network/{{network_name}}/main.cfg.d/zz-block-payout.cfg"
+    nodes: "{{all_nodes}}"
+    set:
+      esbocs.preset_reward: "{{payout_base_reward}}"
+      esbocs.fee_addr: ""
   - docker_op: restart
     services: "{{all_nodes}}"
   - wait_network: online
@@ -224,6 +222,7 @@ test:
                 contains: '(?m)^\s*status: ACCEPTED\s*$'
               - cli: *collect
                 node: "{{payout_signer_node}}"
+                expect: error
                 # Match the node reply, not an arbitrary command/transport error.
                 contains: "Can't create {{payout_kind}} collect TX"
                 not_contains: "created successfully"

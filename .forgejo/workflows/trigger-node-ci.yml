@@ -9,8 +9,10 @@ on:
       - master
       - develop
       - release-*
-      - support/*
-      - hotfix/*
+      # two-level names (support/2026-Dec/001) need ** : a single * does not
+      # cross "/" in Actions globs, so such branches were never dispatched
+      - support/**
+      - hotfix/**
 
 jobs:
   dispatch:
