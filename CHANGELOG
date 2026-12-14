@@ -1,3 +1,32 @@
+## Cellframe-node [5.8-40]
+
+### Fixed
+
+- **Keystore session lifetime**:
+  - `dap_enc_ks_find_http` hands its reference to the `enc_http_delegate_t`,
+    which releases it in `enc_http_delegate_delete`. It used to hold a
+    reference forever, so encrypted sessions never expired and the hard cap
+    could evict a key still in use.
+  - The session cap skips borrowed records instead of freeing them; keystore
+    mutexes are destroyed when expired, evicted or deinitialised.
+  - `dap_enc_ks_find_http` refuses records without a key and releases the
+    reference when the caller provides no holder.
+  - KEX failure paths free the unsaved keystore record or remove the saved
+    one; a failed session-key creation is no longer stored.
+  - JSON-RPC, stream and mempool handlers release the delegate on error paths;
+    the stream handler cleans up a half-created session and no longer
+    dereferences a missing `KeyID` when closing it.
+  - Mempool check/delete replies set `response_size` from the actual response
+    length (previously the check reply read past a one-byte string and delete
+    replied with an empty body).
+- **Reward collection (review follow-up)**:
+  - The pending-claim wait applies to automatic session collection only;
+    explicit `block autocollect renew` still collects non-pending candidates
+    while another claim waits in the mempool.
+  - Collect errors distinguish pending-only requests, too few claimable
+    blocks and below-threshold value; network-fee, output-construction and
+    mempool failures also set a reason.
+
 ## Cellframe-node [5.8-39]
 
 ### Fixed
