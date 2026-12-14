@@ -62,7 +62,10 @@ docker run --rm --platform linux/amd64 --entrypoint bash \
 
 echo "$VERSION_NOW" > "$VERSION_FILE"
 
-DEB="$(ls -t "$BUILD_PATH"/cellframe-node-*-amd64.deb 2>/dev/null | head -1 || true)"
+# The Debian architecture name comes from the build host (dpkg --print-architecture
+# is "amd64" on Debian 12+, but the package name may carry "x86_64" on images whose
+# arch.c maps the platform that way). Accept both spellings.
+DEB="$(ls -t "$BUILD_PATH"/cellframe-node-*-amd64.deb "$BUILD_PATH"/cellframe-node-*-x86_64.deb 2>/dev/null | head -1 || true)"
 if [ -z "$DEB" ]; then
     echo "error: no DEB produced in $BUILD_PATH" >&2
     exit 1

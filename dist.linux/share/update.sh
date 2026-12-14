@@ -35,23 +35,28 @@ done
 
 echo "Available versions: ${AVAILABLE_VERSIONS[@]}"
 
-# Numeric patch sort: "5.3-354" -> 354, compared as integers (the old
-# lexicographic `cut -c 5-10 | sort -nr` mis-ordered multi-digit patches)
-MAX_REBUILD=0
-NEW_VERSION=""
+# Compare FULL Debian versions, not the trailing digits: a package control
+# version carries a build flavor ("5.8-36-rwd"), and the old
+# `grep -Po "[0-9]+$"` read it as rebuild 0, while "5.8-36" alone sorts BELOW
+# "5.8-35-rwd" in dpkg. The installed version is authoritative - a candidate is
+# used only when dpkg agrees it is an upgrade.
+BEST_VERSION=""
+BEST_BASE=""
 for ver in "${AVAILABLE_VERSIONS[@]}"
 do
-    patch=$(echo "$ver" | cut -d'-' -f2)
-    if (( patch > MAX_REBUILD )); then
-        MAX_REBUILD=$patch
-        NEW_VERSION=$ver
+    [ -n "$ver" ] || continue
+    candidate="$ver-updtr"
+    if [ -z "$BEST_VERSION" ] || dpkg --compare-versions "$candidate" gt "$BEST_VERSION"; then
+        BEST_VERSION="$candidate"
+        BEST_BASE="$ver"
     fi
 done
-CURRENT_REBUILD=$(echo "$INSTALLED_VERSION" | grep -Po "[0-9]+$" || echo 0)
 
-echo "Available patch: $MAX_REBUILD | Current patch: $CURRENT_REBUILD"
+echo "Best available: ${BEST_VERSION:-none} | Installed: ${INSTALLED_VERSION:-none}"
 
-if (( MAX_REBUILD > CURRENT_REBUILD )); then
+if [ -n "$BEST_VERSION" ] && [ -n "$INSTALLED_VERSION" ] \
+        && dpkg --compare-versions "$BEST_VERSION" gt "$INSTALLED_VERSION"; then
+    NEW_VERSION="$BEST_BASE"
     echo "Need update cellframe-node to $NEW_VERSION..."
 else
     echo "No need to update cellframe-node"
@@ -84,6 +89,20 @@ else
     echo "[!] WARNING: this transitional behavior is removed once all builds publish .sig" >&2
 fi
 
+# Architecture and version are checked on the DOWNLOADED file, before the
+# service is stopped: a mirror that serves the wrong arch or a downgrade must
+# not take the node offline.
+PKG_ARCH=$(dpkg-deb -f /tmp/cfupd/$PACKAGE_NAME Architecture 2>/dev/null || true)
+if [ -n "$PKG_ARCH" ] && [ "$PKG_ARCH" != "$(dpkg --print-architecture)" ]; then
+    echo "[!] FATAL: $PACKAGE_NAME is for $PKG_ARCH, this host is $(dpkg --print-architecture)" >&2
+    exit 1
+fi
+PKG_VERSION=$(dpkg-deb -f /tmp/cfupd/$PACKAGE_NAME Version 2>/dev/null || true)
+if [ -n "$PKG_VERSION" ] && ! dpkg --compare-versions "$PKG_VERSION" gt "$INSTALLED_VERSION"; then
+    echo "[!] FATAL: $PACKAGE_NAME version $PKG_VERSION is not an upgrade over $INSTALLED_VERSION" >&2
+    exit 1
+fi
+
 service cellframe-node stop
 
 #for shure, "service stop" not olways stops the node...
@@ -92,5 +111,9 @@ kill -9 `cat /opt/cellframe-node/var/run/cellframe-node.pid` 2>/dev/null || true
 # The server-triggered "patch 250 wipes global_db" branch is removed on
 # purpose: a compromised pub host must not be able to erase node databases.
 
-dpkg -i /tmp/cfupd/$PACKAGE_NAME
+if ! dpkg --refuse-downgrade -i /tmp/cfupd/$PACKAGE_NAME; then
+    echo "[!] FATAL: package installation failed; bringing the previous version back up" >&2
+    service cellframe-node restart || true
+    exit 1
+fi
 service cellframe-node restart

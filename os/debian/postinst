@@ -185,8 +185,17 @@ install_python_packages() {
 # Install wheel files if present
 install_python_packages
 
-echo "[!] Run cellframe-config for configuration..."
-$DAP_PREFIX/bin/cellframe-node-config -i $DAP_PREFIX/share/default.setup
+# First install lays down the shipped defaults. On an upgrade ($2 is the old
+# version) default.setup must NOT run: its 'ensure' entries unconditionally
+# rewrite the CLI socket path, plugin switches and seed lists, i.e. the
+# operator's configuration. Upgrades only need the binary replaced and the
+# service restarted with the settings that are already on disk.
+if [ -z "$2" ]; then
+    echo "[!] First install: apply default.setup"
+    $DAP_PREFIX/bin/cellframe-node-config -i $DAP_PREFIX/share/default.setup
+else
+    echo "[!] Upgrade from $2: keeping the existing configuration"
+fi
 
 echo "[!] Set cfg permissions"
 # Owner-only configs: they steer a service that runs with elevated
@@ -204,7 +213,11 @@ chmod 755 ${DAP_PREFIX}/var/log 2>/dev/null || true
 chown -R cellframe:cellframe ${DAP_PREFIX}/var/run ${DAP_PREFIX}/var/log ${DAP_PREFIX}/var/lib 2>/dev/null || true
 
 echo "[!] Setting up cellframe-node as service"
-$DAP_PREFIX/bin/cellframe-node-config -e service enable
+if [ -z "$2" ]; then
+    # Fresh install: opt in to the unit. An upgrade leaves the operator's
+    # enable/disable decision alone (prerm stopped the unit, it did not disable it).
+    $DAP_PREFIX/bin/cellframe-node-config -e service enable
+fi
 
 if [ -e "$DAP_PREFIX/share/cellframe-updater.service" ]; then
     echo "[!] Starting up cellframe-updater"
@@ -214,7 +227,13 @@ if [ -e "$DAP_PREFIX/share/cellframe-updater.service" ]; then
     systemctl start cellframe-updater.timer || true
 fi
 
-echo "[!] Starting up cellframe-node"
-$DAP_PREFIX/bin/cellframe-node-config -e service start
+# Restart only what the operator had enabled. On a container/foreign init the
+# systemctl call is a no-op stub, so this never turns a disabled node on.
+if [ -z "$2" ] || systemctl is-enabled cellframe-node.service >/dev/null 2>&1; then
+    echo "[!] Starting up cellframe-node"
+    $DAP_PREFIX/bin/cellframe-node-config -e service start
+else
+    echo "[!] cellframe-node.service is disabled; not starting it"
+fi
 
 echo "[!] Done"

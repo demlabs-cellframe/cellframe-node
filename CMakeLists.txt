@@ -267,6 +267,16 @@ if(UNIX)
     endif()
 
 
+    # A Debian version without a build-flavor suffix sorts BELOW the previous
+    # release's "-rwd" package ("5.8-36" < "5.8-35-rwd"), so dpkg/apt would see
+    # a downgrade. Every .deb gets an explicit flavor; a plain version means the
+    # packaging branch was bypassed.
+    if(NOT CPACK_PACKAGE_VERSION MATCHES "-(dbg|tps|rwd|updtr|asan|ubsan|tsan)(-opt)?$")
+        message(WARNING "Package version '${CPACK_PACKAGE_VERSION}' carries no build flavor; "
+                        "appending '-rwd' so it cannot sort below a previous release")
+        SET(CPACK_PACKAGE_VERSION "${CPACK_PACKAGE_VERSION}-rwd")
+    endif()
+
     SET( CPACK_DEBIAN_PACKAGE_MAINTAINER "Dmitriy Gerasimov <naeper@demlabs.net>" )
     SET( CPACK_DEBIAN_PACKAGE_DESCRIPTION_SUMMARY "CellFrame Node software https://cellframe.net" )
     SET( CPACK_DEBIAN_PACKAGE_DESCRIPTION   "CellFrame Node" )
@@ -277,20 +287,35 @@ if(UNIX)
         SET( CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     endif()
 
-    # The package FILE name uses the CMake-style spelling of the architecture
-    # (x86_64); the control field keeps Debian's dpkg architecture (amd64) -
-    # that is what dpkg validates on install.
-    SET( CPACK_PACKAGE_FILE_ARCH "${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}")
-    if(CPACK_DEBIAN_PACKAGE_ARCHITECTURE STREQUAL "amd64")
-        SET( CPACK_PACKAGE_FILE_ARCH "x86_64")
-    endif()
+    # The artifact name must use Debian's own architecture spelling
+    # ("amd64", not CMake's "x86_64"). Installed updaters (update.sh) build the
+    # download name from `uname -m` as "-updtr-amd64.deb" and the CI looks for
+    # "-rwd-amd64.deb"; an artifact named "-x86_64.deb" is simply not found by
+    # either, so an old node would never see the update. The control field uses
+    # the same value, which is what dpkg validates on install.
     SET( CPACK_DEBIAN_FILE_NAME
-        "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CPACK_PACKAGE_FILE_ARCH}.deb")
+        "${CPACK_PACKAGE_NAME}-${CPACK_PACKAGE_VERSION}-${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
 
     message("[*] Debian package setup pkgarch=${CPACK_DEBIAN_PACKAGE_ARCHITECTURE} version=${CPACK_PACKAGE_VERSION}")
 
+    # Operator-editable network configuration ships under etc/ as ordinary
+    # payload. dpkg replaces ordinary files at unpack time; registering them as
+    # conffiles is what makes an in-place upgrade keep local edits instead of
+    # reverting them to the shipped copy. Generated here, because the list has to
+    # match the packaged tree exactly.
+    file(GLOB_RECURSE NODE_DIST_ETC RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/dist/etc"
+            "${CMAKE_CURRENT_SOURCE_DIR}/dist/etc/*")
+    set(NODE_CONFFILES_TXT "")
+    foreach(_node_etc_file IN LISTS NODE_DIST_ETC)
+        if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist/etc/${_node_etc_file}")
+            continue()
+        endif()
+        string(APPEND NODE_CONFFILES_TXT "/opt/${PROJECT_NAME}/etc/${_node_etc_file}\n")
+    endforeach()
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/conffiles" "${NODE_CONFFILES_TXT}")
+
     SET( CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
-    "${CMAKE_CURRENT_SOURCE_DIR}/os/debian/postinst;${CMAKE_CURRENT_SOURCE_DIR}/os/debian/prerm;${CMAKE_CURRENT_SOURCE_DIR}/os/debian/postrm;")
+    "${CMAKE_CURRENT_SOURCE_DIR}/os/debian/postinst;${CMAKE_CURRENT_SOURCE_DIR}/os/debian/prerm;${CMAKE_CURRENT_SOURCE_DIR}/os/debian/postrm;${CMAKE_CURRENT_BINARY_DIR}/conffiles;")
 
     elseif(BSD)
         message("[*] BSD family system ${CMAKE_SYSTEM} ")

@@ -1,0 +1,159 @@
+name: PoA Mixed Fleet — previous release in the validator committee
+description: >
+  Starts the network on the new build, then replaces one master/validator with
+  the previous release (5.8-36, DAP protocol 26). The two remaining new
+  validators must keep producing blocks (2 of 3 = quorum), and the old node
+  must stay online and keep syncing the chain. This is the PoA equivalent of a
+  mixed decentralized fleet: an old member cannot vote (its build predates the
+  PoA session fixes), but its presence must not stall the session.
+tags: [e2e, consensus, esbocs, poa, mixed-version, deep]
+version: "1.0"
+
+defaults:
+  node: node-1
+  wait: 2s
+
+variables:
+  # Pass -P old_validator_package=<path to the previous release .deb>.
+  old_validator_package: "/tmp/cellframe-node-previous.deb"
+  fee_value: "50000000000000000"
+  funding_value: "10000000000000000000"
+  tx_value: "50000000000000000"
+
+setup:
+  - wait_network: online
+    nodes:
+      - node-1
+      - node-2
+      - node-3
+      - node-4
+      - node-5
+      - node-6
+    timeout: 300
+
+  - wait: "60s"
+
+  - cli: "wallet new -w mixed_sender -sign sig_dil"
+    node: node-1
+  - cli: "wallet info -w mixed_sender -net {{network_name}}"
+    node: node-1
+    save_wallet: mixed_sender_addr
+
+  - cli: "wallet new -w mixed_receiver -sign sig_dil"
+    node: node-1
+  - cli: "wallet info -w mixed_receiver -net {{network_name}}"
+    node: node-1
+    save_wallet: mixed_receiver_addr
+
+  - cli: "tx_create -net {{network_name}} -chain main -token {{native_ticker}} -from_wallet {{network_name}}_root_0 -to_addr {{mixed_sender_addr}} -value {{funding_value}} -fee {{fee_value}}"
+    node: node-1
+    save_hash: mixed_funding_hash
+  - if: "mixed_funding_hash"
+    then:
+      - wait_for_datum: "{{mixed_funding_hash}}"
+        node: "{{first_master}}"
+        network: "{{network_name}}"
+        chain: main
+        timeout_total: 180
+        timeout_mempool: 60
+
+test:
+  # ================================================================
+  # Phase 1: Baseline on the new validator set
+  # ================================================================
+  - name: "Phase 1: Baseline on new validators"
+    steps:
+      - cli: "block count -net {{network_name}} -chain main"
+        node: "{{first_master}}"
+        save: mixed_baseline
+        save_regex: '(\d+)\s*$'
+      - print: "Baseline block count: {{mixed_baseline}}"
+
+      - wait: block_created
+        node: "{{first_master}}"
+        network: "{{network_name}}"
+        chain: main
+        min_blocks: 1
+        timeout: 180
+
+  # ================================================================
+  # Phase 2: Replace node-6 with the previous release
+  # ================================================================
+  - name: "Phase 2: Install the previous release on node-6"
+    steps:
+      - print: "Installing 5.8-36 on node-6 (downgrade of one validator)..."
+      - dpkg: install
+        package: "{{old_validator_package}}"
+        services: ["node-6"]
+
+      - docker_op: restart
+        services: ["node-6"]
+
+      - wait: cli_ready
+        node: node-6
+        timeout: 120
+
+      - wait: "20s"
+
+  # ================================================================
+  # Phase 3: The new validators must keep the session alive
+  # ================================================================
+  - name: "Phase 3: Two new validators keep producing blocks"
+    steps:
+      # Empty rounds submit NULL candidates and create no block, so the proof
+      # that the session still works is a transaction: it must be included in a
+      # block signed by the two remaining new validators.
+      - cli: "tx_create -net {{network_name}} -chain main -token {{native_ticker}} -from_wallet mixed_sender -to_addr {{mixed_receiver_addr}} -value {{tx_value}} -fee {{fee_value}}"
+        node: node-1
+        save_hash: mixed_tx_hash
+
+      - if: "mixed_tx_hash"
+        then:
+          - wait_for_datum: "{{mixed_tx_hash}}"
+            node: "{{first_master}}"
+            network: "{{network_name}}"
+            chain: main
+            timeout_total: 300
+            timeout_mempool: 120
+            save_status: mixed_tx_status
+          - print: "TX confirmed by the remaining new validators: {{mixed_tx_status}}"
+
+      - cli: "block count -net {{network_name}} -chain main"
+        node: "{{first_master}}"
+        save: mixed_after
+        save_regex: '(\d+)\s*$'
+      - print: "Blocks after old validator joined: {{mixed_after}}"
+
+  # ================================================================
+  # Phase 4: The old node stays online and syncs the chain
+  # ================================================================
+  - name: "Phase 4: Old node stays online and catches up"
+    steps:
+      - wait: cli
+        cmd: "net -net {{network_name}} get status"
+        node: node-6
+        contains: "NET_STATE_ONLINE"
+        timeout: 180
+        interval: 5
+
+      - wait: "30s"
+
+      - cli: "block count -net {{network_name}} -chain main"
+        node: node-6
+        save: mixed_old_blocks
+        expect: any
+      - print: "Old node block count: {{mixed_old_blocks}}"
+
+check:
+  - cli: "net -net {{network_name}} get status"
+    node: node-4
+    contains: "NET_STATE_ONLINE"
+  - cli: "net -net {{network_name}} get status"
+    node: node-5
+    contains: "NET_STATE_ONLINE"
+  - cli: "net -net {{network_name}} get status"
+    node: node-6
+    contains: "NET_STATE_ONLINE"
+  - cli: "block count -net {{network_name}} -chain main"
+    node: node-4
+    expect: success

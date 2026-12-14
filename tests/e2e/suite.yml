@@ -18,6 +18,7 @@ scenarios:
   - consensus/test_esbocs_status.yml
   - consensus/test_dag_poa_consensus.yml
   - consensus/test_validator_quorum.yml
+  - consensus/test_poa_mixed_old_validator.yml
 
   # Transactions — full token and TX lifecycle
   - transactions/test_token_lifecycle.yml
