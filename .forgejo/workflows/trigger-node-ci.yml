@@ -30,8 +30,17 @@ jobs:
             echo "[skip ci] in the commit message, nothing dispatched"
             exit 0
           fi
-          curl -fsS -o /dev/null -w "node-ci dispatch for ${BRANCH}: HTTP %{http_code}\n" -X POST \
+          # Only the release branches feed the public channels: a push to a
+          # support/hotfix (or develop) branch still builds and keeps its
+          # artifacts on the rolling CI release, but must not publish to aptly
+          # (deb.zeus.demlabs), pub.cellframe.net or cellframe.net - an
+          # unreleased version would outrank the current release for apt users.
+          PUBLISH=false
+          case "${BRANCH}" in
+            master|release-*) PUBLISH=true ;;
+          esac
+          curl -fsS -o /dev/null -w "node-ci dispatch for ${BRANCH} (publish=${PUBLISH}): HTTP %{http_code}\n" -X POST \
             -H "Authorization: token ${CI_TOKEN}" -H "Content-Type: application/json" \
-            -d "{\"ref\":\"master\",\"inputs\":{\"build_type\":\"rwd\",\"node_ref\":\"${BRANCH}\",\"publish\":\"true\"}}" \
+            -d "{\"ref\":\"master\",\"inputs\":{\"build_type\":\"rwd\",\"node_ref\":\"${BRANCH}\",\"publish\":\"${PUBLISH}\"}}" \
             http://10.0.44.7:3100/api/v1/repos/cellframe/node-ci/actions/workflows/build-node.yml/dispatches
 
