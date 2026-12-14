@@ -1,3 +1,24 @@
+## Cellframe-node [5.8-39]
+
+### Fixed
+
+- **Reward withdrawal path**:
+  - JSON-RPC clients that send a space-separated subcommand
+    (`"subcommand": "reward collect"`) are accepted; the command line is split
+    on whitespace as well as on `;`.
+  - `block autocollect renew` withdraws every candidate that covers the fee
+    instead of silently waiting for the automatic thresholds (10 blocks and
+    `collecting_level`, default 10 native).
+  - A failed `block reward|fee collect` reports the actual reason (reward
+    below the fee, blocks already collected or pending, blocks not valued
+    locally, ledger rejection) instead of the bare "Can't create ... collect
+    TX".
+  - Reward candidates are pruned once the ledger records them as collected;
+    one automatic batch is capped at 1024 blocks; a new automatic claim waits
+    while one is pending in the mempool.
+  - `-hashes` skips invalid or unknown hashes instead of discarding the whole
+    list.
+
 ## Cellframe-node [5.8-21] - 2026-12-03
 
 The 5.8 release follows one rule: **a node must reproduce the history the 5.7
