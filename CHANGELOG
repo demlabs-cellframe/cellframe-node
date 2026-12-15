@@ -1,3 +1,19 @@
+## Cellframe-node [5.8-43]
+
+### Fixed
+
+- **Snapshot-start OOM in the ledger phantom sweep.** `dap_ledger_load_end()`
+  validated every restored transaction through `callback_datum_find_by_hash()`,
+  which materialized every touched thin block body as a private heap copy in
+  the block cache. On a no-scan snapshot start the loader volumes are absent
+  (the lazy mappings are intentionally not retained by the cache), so a
+  20+ GB chain ended up resident in RAM/swap and was OOM-killed during startup
+  (1-rpc-scorpion, repeatedly since 2026-12-12). Added a bodyless
+  `callback_datum_exists_by_hash` backed by the restored chain datum index and
+  block metadata; the phantom sweep uses it and keeps the old lookup only as a
+  fallback for chain types without the index. Startup no longer reads/materializes
+  the whole chain during this pass.
+
 ## Cellframe-node [5.8-42]
 
 ### Changed
