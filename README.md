@@ -247,7 +247,9 @@ Parameters:
 - `allowed_cmd` — optional allow-list of commands for non-trusted callers.
 
 **Access model.** Callers arriving over loopback or from a unix-socket peer
-running as the node's own user are trusted and may run every command. For all
+running as the node's own user are trusted and may run every command, except
+that a request from a local reverse proxy carrying a non-loopback
+`X-Forwarded-For` / `X-Real-IP` client address is classified as remote. For all
 other callers:
 
 - with **no** `allowed_cmd` configured the command interface is **open** — the
@@ -308,11 +310,15 @@ curl -s -H 'Content-Type: application/json' \
 
 `allowed_cmd_control` separates public and private commands:
 
-- `true` (default) — callers from **non-loopback** addresses may run only the
-  commands listed in `allowed_cmd` (everything else gets a 403 rendered as a
-  JSON error); loopback callers may run the whole set. Loopback is judged by
-  the peer address, so a reverse proxy on the same host looks like loopback —
-  use `allowed_cmd` to keep control;
+- `true` (default) — remote callers may run only the commands listed in
+  `allowed_cmd` (everything else gets a 403 rendered as a JSON error); direct
+  loopback callers may run the whole method set. A reverse proxy on the same
+  host also connects from loopback, but its requests carry the client address
+  in `X-Forwarded-For` / `X-Real-IP`, so those are classified as remote and
+  restricted by `allowed_cmd`; only direct loopback requests without those
+  headers stay local. Administrative `chain cache drop`/`rebuild` verbs are
+  additionally local-only by default for remote callers even when `chain` is
+  in `allowed_cmd` — require an explicit `[chain_cache] allow_management=true`;
 - `false` — the whole command set is open to every caller (use only behind
   your own gateway).
 
@@ -428,12 +434,13 @@ always stamps the metadata.
 ### Maintenance commands
 
 ```bash
-# Destructive chain-cache verbs require [chain_cache] allow_management=true
-# in etc/cellframe-node.cfg (or a cfg.d/ drop-in); set it, restart the node,
-# then run the recovery commands below.
-
 # Chain state cache (block-index sidecar + in-memory datum index): inspect,
-# verify, save, drop or rebuild
+# verify, save, drop or rebuild. All chain-cache commands, including the
+# administrative drop/rebuild verbs, are enabled by default for the local CLI
+# like every other CLI command. Remote callers (HTTP/RPC, including requests
+# through a reverse proxy) need both the `chain` method exposed by allowed_cmd
+# and an explicit [chain_cache] allow_management=true; false disables those
+# verbs everywhere.
 cellframe-node-cli chain cache show   -net Backbone [-chain main]
 cellframe-node-cli chain cache verify -net Backbone [-chain main]
 cellframe-node-cli chain cache drop state  -net Backbone -chain main  # remove .dchaincell.state sidecar (restart to rescan)
@@ -600,8 +607,13 @@ confirmed.
   limits — and remember that with **no** `allowed_cmd` configured the CLI
   interface is open, while the standalone RPC service defaults to restricted
   for non-loopback callers.
-- A reverse proxy on the same host appears as loopback to the RPC service;
-  restrict it with `allowed_cmd` rather than relying on the address check.
+- A reverse proxy on the same host connects from loopback, but the forwarded
+  client headers (`X-Forwarded-For` / `X-Real-IP`) let the node classify those
+  requests as remote for `allowed_cmd` and administrative gates. Keep the
+  proxy setting those headers and never expose the backend port directly.
+- Administrative `chain cache drop`/`rebuild` verbs are local-only by default;
+  remote/RPC callers additionally require an explicit
+  `[chain_cache] allow_management=true`.
 - The CLI unix socket uses the historical 777 permissions so that root-run
   monitoring tools can connect; adjust `[cli-server]`
   `listen_unix_socket_permissions` if your policy differs.

@@ -1,3 +1,22 @@
+## Cellframe-node [5.8-42]
+
+### Changed
+
+- **Chain-cache administrative commands are enabled by default for the local
+  CLI**, like all other CLI commands: `chain cache drop state`, `chain cache
+  drop datums` and `chain cache rebuild -yes` no longer require `[chain_cache]
+  allow_management=true` for a direct local CLI call. Remote/RPC callers
+  (including requests through a local reverse proxy) remain denied unless the
+  operator explicitly sets `[chain_cache] allow_management=true`;
+  `allow_management=false` disables the verbs everywhere.
+- **Reverse-proxy access control fixed for the CLI and standalone RPC
+  servers.** A reverse proxy on the same host connects from loopback, which
+  previously made forwarded external clients look like local CLI callers and
+  bypass `allowed_cmd`. Requests carrying non-loopback `X-Forwarded-For` /
+  `X-Real-IP` addresses are now classified as remote for ACL, access gates and
+  backpressure; direct loopback and trusted unix-socket CLI calls keep the full
+  set.
+
 ## Cellframe-node [5.8-41]
 
 ### Fixed
