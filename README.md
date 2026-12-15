@@ -428,15 +428,41 @@ always stamps the metadata.
 ### Maintenance commands
 
 ```bash
-# Chain index: inspect, verify, save, drop or rebuild (rebuild requires
-# [chain_cache] allow_management=true)
-cellframe-node-cli chain cache show   -net Backbone
-cellframe-node-cli chain cache verify -net Backbone
-cellframe-node-cli chain cache rebuild -yes -net Backbone
+# Destructive chain-cache verbs require [chain_cache] allow_management=true
+# in etc/cellframe-node.cfg (or a cfg.d/ drop-in); set it, restart the node,
+# then run the recovery commands below.
 
-# Ledger cache (GlobalDB fallback path): rebuild on the next chain load,
-# -reload restarts the network immediately
+# Chain state cache (block-index sidecar + in-memory datum index): inspect,
+# verify, save, drop or rebuild
+cellframe-node-cli chain cache show   -net Backbone [-chain main]
+cellframe-node-cli chain cache verify -net Backbone [-chain main]
+cellframe-node-cli chain cache drop state  -net Backbone -chain main  # remove .dchaincell.state sidecar (restart to rescan)
+cellframe-node-cli chain cache drop datums -net Backbone -chain main  # clear in-memory datum index
+cellframe-node-cli chain cache rebuild -yes -net Backbone -chain main # re-index datums from the live block cache
+
+# Ledger cache / ledger snapshot / net_params + esbocs_state sections:
+# clears the GlobalDB ledger groups and ledger-snapshot.bin. -reload restarts
+# the network immediately; without it the reset applies on the next start.
+# A full rescan from the cell files rebuilds ledger, consensus state and rewards.
 cellframe-node-cli ledger cache reset -net Backbone [-reload]
+
+# Reward/fee candidate tables (net.reward, net.fee): clears and rebuilds them
+# from canonical blocks; poisoned or malformed rows are removed. Also repairs
+# the payout path after a bad local state. Requires the validator certificate
+# and a payout address on the selected network.
+cellframe-node-cli block autocollect renew -net Backbone -chain main \
+    -cert <validator-cert> -addr <payout-address>
+
+# Stuck/invalid mempool transactions (e.g. an old collect claim):
+cellframe-node-cli mempool list -net Backbone -chain main
+cellframe-node-cli mempool delete -net Backbone -chain main -datum <datum-hash>
+
+# Full reset of all rebuildable chain/ledger state caches (use when rewards
+# still cannot be collected after the commands above):
+cellframe-node-cli chain cache drop datums -net Backbone -chain main
+cellframe-node-cli chain cache drop state  -net Backbone -chain main
+cellframe-node-cli ledger cache reset -net Backbone
+systemctl restart cellframe-node   # full scan rebuilds ledger, sidecar, reward tables source and snapshot
 
 # Fork compaction: on the next start the cell file is rewritten keeping the
 # main branch and the union-list atoms; the original stays as

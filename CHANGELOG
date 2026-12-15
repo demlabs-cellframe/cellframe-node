@@ -1,3 +1,40 @@
+## Cellframe-node [5.8-41]
+
+### Fixed
+
+- **Reward withdrawal (second review pass)**:
+  - JSON-RPC v2 `arguments` accepts JSON numbers, booleans and objects
+    (`"fee": 200000000000000000` used to fail with `Bad argument!`); keys with
+    or without a leading dash work, and boolean `false` omits the flag.
+  - CLI/RPC parameter values containing `;` or line breaks are escaped on the
+    client and decoded by the node before dispatch. Without this a pasted
+    newline- or semicolon-separated block hash list reached `-hashes` as one
+    base64 token and every hash was rejected. `block ... collect -hashes`,
+    `block ... list -from_hash/-to_hash` and other lists now accept comma,
+    space, newline and semicolon separators.
+  - `block autocollect renew` now clears and rebuilds the reward/fee candidate
+    tables, so corrupted or stale rows are repaired instead of persisting; old
+    blocks before reward activation are no longer reported as failed candidates.
+  - Pending-claim detection ignores mempool claim transactions the current ledger
+    rejects (stuck/invalid claims from older builds no longer hide claimable
+    blocks from a fresh claim).
+  - A thin block-cache entry is parsed on demand in `block_find_by_tx_hash`, so
+    the fee verificator can resolve blocks after a snapshot start instead of
+    rejecting valid fee claims.
+  - Complete-state ledger snapshots are accepted only when the mandatory
+    `ledger_state`, `net_params` and (for ESBOCS networks) `esbocs_state`
+    sections are present; an incomplete/older snapshot is ignored and the chain
+    scan rebuilds the reward schedule, consensus state and spent-reward marks.
+  - The legacy GlobalDB ledger-cache load path rebuilds the spent-reward map
+    from cached transactions too (previously it stayed empty, so already
+    claimed rewards were offered again and renewal combined them with fresh
+    ones into a claim the network rejected); duplicate reward keys are guarded
+    in the add path as well.
+- **Documentation**: README documents the full state-cache repair/reset
+  sequence (`chain cache drop state/datums`, `ledger cache reset`,
+  `block autocollect renew`, restart) and the `[chain_cache]
+  allow_management=true` requirement.
+
 ## Cellframe-node [5.8-40]
 
 ### Fixed
