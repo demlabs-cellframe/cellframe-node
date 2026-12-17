@@ -1,3 +1,15 @@
+## Cellframe-node [5.8-45]
+
+### Fixed
+
+- **`esbocs status` no longer crashes validators that have penalty records.**
+  Penalty records in GlobalDB keep the validator chain address in the record
+  key and an empty (`NULL`, zero-length) value; the status command cast that
+  value to `dap_chain_node_info_t *` and dereferenced its `address` field,
+  causing a segmentation fault on every validator with a non-empty banlist.
+  The banlist is now built from the record keys, malformed/empty keys are
+  skipped, and the temporary penalty group name is released after use.
+
 ## Cellframe-node [5.8-44]
 
 ### Fixed
