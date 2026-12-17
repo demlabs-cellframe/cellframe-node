@@ -1,3 +1,24 @@
+## Cellframe-node [5.8-46]
+
+### Fixed
+
+- **Backbone interoperability with legacy 5.7 validators.** Three divergences
+  made 5.8 nodes build a different ledger, stake table and validator list than
+  the 5.7 network, so 5.8 validators were excluded from the Backbone committee
+  and stopped signing blocks:
+  - zero-era UTXO blocklist entries (no activation time) now block by default
+    (`[ledger] blocklist_zero_era_blocks=true`), matching 5.7 instead of
+    accepting spends the legacy network rejected;
+  - the 2026-09-24 reward time cap is not applied while the network runs
+    `[esbocs] legacy_5_7_mode` (until a consensus-version decree); 5.7 peers
+    accepted uncapped claims after that date, and capping here forked the
+    ledger;
+  - the ESBOCS penalty-group DB change notifier is implemented and registered
+    on the session's GlobalDB cluster, invalidating the cached penalty hash on
+    asynchronous updates so `START_SYNC` no longer advertises a stale
+    `db_hash` and gets rejected with `DB hash mismatch`.
+- The `esbocs status` penalty-record crash fix from 5.8-45 is included.
+
 ## Cellframe-node [5.8-45]
 
 ### Fixed
