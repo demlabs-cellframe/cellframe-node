@@ -267,15 +267,11 @@ if(UNIX)
     endif()
 
 
-    # A Debian version without a build-flavor suffix sorts BELOW the previous
-    # release's "-rwd" package ("5.8-36" < "5.8-35-rwd"), so dpkg/apt would see
-    # a downgrade. Every .deb gets an explicit flavor; a plain version means the
-    # packaging branch was bypassed.
-    if(NOT CPACK_PACKAGE_VERSION MATCHES "-(dbg|tps|rwd|updtr|asan|ubsan|tsan)(-opt)?$")
-        message(WARNING "Package version '${CPACK_PACKAGE_VERSION}' carries no build flavor; "
-                        "appending '-rwd' so it cannot sort below a previous release")
-        SET(CPACK_PACKAGE_VERSION "${CPACK_PACKAGE_VERSION}-rwd")
-    endif()
+    # A plain version (no flavor suffix) is the standard Release build
+    # (CMAKE_BUILD_TYPE=Release, ADD_UPDATER off): a normal optimized release
+    # package. Flavored builds keep their explicit suffixes (-rwd/-updtr/-dbg/
+    # -tps). Note that Debian ordering puts 5.8-44 before 5.8-44-rwd, while
+    # 5.8-45 still upgrades 5.8-44-rwd (base version is compared first).
 
     SET( CPACK_DEBIAN_PACKAGE_MAINTAINER "Dmitriy Gerasimov <naeper@demlabs.net>" )
     SET( CPACK_DEBIAN_PACKAGE_DESCRIPTION_SUMMARY "CellFrame Node software https://cellframe.net" )
