@@ -2,13 +2,36 @@
 
 This guide covers clearing the rebuildable chain and ledger caches on a
 cellframe-node host, when each level of reset is appropriate, and how to verify
-the result. It applies to a normal installation at `/opt/cellframe-node` with
-the CLI at `/opt/cellframe-node/bin/cellframe-node-cli`.
+the result. It applies to a normal package installation at
+`/opt/cellframe-node` with the CLI at
+`/opt/cellframe-node/bin/cellframe-node-cli`.
 
-Run the commands on the node itself (as root or through `sudo -n`). The
-administrative `chain cache` verbs are enabled for the local CLI by default;
-remote/RPC callers need `[chain_cache] allow_management=true` and the `chain`
-command in `allowed_cmd`.
+Run CLI commands as the node's own user (`cellframe`), not as root: a
+unix-socket peer is trusted only when its effective UID matches the node
+process UID. Root is untrusted and, when `[cli-server] allowed_cmd` is
+configured, is limited by that list (typically answering `Command "chain" is
+restricted`). Use:
+
+```bash
+CLI="sudo -u cellframe /opt/cellframe-node/bin/cellframe-node-cli"
+```
+
+In Docker use `docker exec -u cellframe cellframe-node ./bin/cellframe-node-cli
+...`; the same paths exist inside the container under `/opt/cellframe-node`.
+The administrative `chain cache` verbs are enabled for the local CLI by
+default; remote/RPC callers need `[chain_cache] allow_management=true` and the
+`chain` command in `allowed_cmd`.
+
+See [`NODE_RECOVERY_RUNBOOK.md`](NODE_RECOVERY_RUNBOOK.md) for GlobalDB
+capacity issues, penalty/stake checks and upgrade/rollback procedures.
+
+A snapshot written by a build older than 5.8-46 can still carry a ledger state
+built with the pre-fix 5.7 interoperability bugs (zero-era blocklist, reward
+cap, stale penalty hash) and a snapshot from 5.8-47+ is now discarded if the
+chain tip moves while its sections are being collected. After upgrading an
+affected validator, verify the tip/balance against a healthy peer; if they
+differ, reset the ledger cache and rebuild (or transplant a verified canonical
+snapshot).
 
 ## What is stored where
 
@@ -35,10 +58,10 @@ rescan is needed.
 # Clear the ledger snapshot and GlobalDB ledger groups.
 # Without -reload the reset is applied on the next start; with -reload the
 # network is reloaded immediately.
-/opt/cellframe-node/bin/cellframe-node-cli ledger cache reset -net Backbone [-reload]
+$CLI ledger cache reset -net Backbone [-reload]
 
 # KelVPN:
-/opt/cellframe-node/bin/cellframe-node-cli ledger cache reset -net KelVPN [-reload]
+$CLI ledger cache reset -net KelVPN [-reload]
 ```
 
 The reset clears the ledger cache and `ledger-snapshot.bin`. On the next start
@@ -49,20 +72,20 @@ ledger, consensus state, rewards and a fresh snapshot.
 
 ```bash
 # Inspect and verify the block-index sidecar / datum index.
-/opt/cellframe-node/bin/cellframe-node-cli chain cache show   -net Backbone -chain main
-/opt/cellframe-node/bin/cellframe-node-cli chain cache verify -net Backbone -chain main
+$CLI chain cache show   -net Backbone -chain main
+$CLI chain cache verify -net Backbone -chain main
 
 # Clear the in-memory datum index (it is rebuilt on the next scan or by
 # `chain cache rebuild -yes`).
-/opt/cellframe-node/bin/cellframe-node-cli chain cache drop datums -net Backbone -chain main
+$CLI chain cache drop datums -net Backbone -chain main
 
 # Remove the .dchaincell.state sidecar. On the next start the node rescans the
 # chain instead of resuming from the sidecar index.
-/opt/cellframe-node/bin/cellframe-node-cli chain cache drop state -net Backbone -chain main
+$CLI chain cache drop state -net Backbone -chain main
 
 # Re-index datums from the live block cache. This requires explicit -yes and
 # does not replace a ledger reset.
-/opt/cellframe-node/bin/cellframe-node-cli chain cache rebuild -yes -net Backbone -chain main
+$CLI chain cache rebuild -yes -net Backbone -chain main
 ```
 
 `chain cache drop state` removes only the sidecar index; it does not erase the
@@ -75,10 +98,11 @@ Use this when rewards still cannot be collected, balances look wrong after a
 restart, or the chain/ledger indexes are suspect:
 
 ```bash
-/opt/cellframe-node/bin/cellframe-node-cli chain cache drop datums -net Backbone -chain main
-/opt/cellframe-node/bin/cellframe-node-cli chain cache drop state  -net Backbone -chain main
-/opt/cellframe-node/bin/cellframe-node-cli ledger cache reset -net Backbone
-systemctl restart cellframe-node
+CLI="sudo -u cellframe /opt/cellframe-node/bin/cellframe-node-cli"
+$CLI chain cache drop datums -net Backbone -chain main
+$CLI chain cache drop state  -net Backbone -chain main
+$CLI ledger cache reset -net Backbone
+sudo systemctl restart cellframe-node
 ```
 
 After the restart the node performs a full scan from the cell files and rebuilds
@@ -129,37 +153,44 @@ faster than a full scan:
 3. Stop the target node (`systemctl stop` followed by `pkill -9 -x
    cellframe-node` if it does not exit), back up its current
    `ledger-snapshot.bin`, and place the stripped snapshot at the snapshot path
-   with `chown cellframe:cellframe` and `chmod 600`.
+   with `chown cellframe:cellframe` and `chmod 600`. Verify that the donor
+   anchor (block number and hash) matches the target sidecar `0.dchaincell.state`
+   and that `blocks_index` was actually removed from the donor snapshot (the
+   target keeps its own sidecar index and must not import another node's block
+   index).
 4. Remove any temporary copy from `/tmp` (especially when `/tmp` is tmpfs) to
    free RAM, then start the node and wait for the snapshot restore to finish.
 5. If the network stays `NET_STATE_OFFLINE` or `NET_STATE_LINKS_PREPARE`,
    bring it online:
 
    ```bash
-   /opt/cellframe-node/bin/cellframe-node-cli net -net Backbone go online
+   $CLI net -net Backbone go online
    ```
 
    If it remains in `NET_STATE_LINKS_PREPARE` with zero active links after
    commands were issued during loading, toggle offline/online:
 
    ```bash
-   /opt/cellframe-node/bin/cellframe-node-cli net -net Backbone go offline
+   $CLI net -net Backbone go offline
    # wait for NET_STATE_OFFLINE
-   /opt/cellframe-node/bin/cellframe-node-cli net -net Backbone go online
+   $CLI net -net Backbone go online
    ```
 
 6. Verify the restored node matches a canonical peer at the same tip (see the
    next section).
 
-Note: with complete ledger snapshots (5.8-44/5.8-45), restoring the snapshot
-can re-populate missing emission records into GlobalDB; the node may take a
-while before links and consensus become active. Let it finish and watch the
-log/status rather than restarting it repeatedly.
+Note: with complete ledger snapshots (5.8-44 and newer), restoring the snapshot
+can re-populate missing emission records into GlobalDB; the node may take many
+minutes before links and consensus become active. Let it finish and watch the
+log/status rather than restarting it repeatedly. Since 5.8-47, snapshots are
+only written when the chain tip stayed constant during the whole dump; if the
+log reports `chain tip moved during save ... discarding this snapshot attempt`,
+the next interval writes a fresh one.
 
 ## Verification after reset or restore
 
 ```bash
-CLI=/opt/cellframe-node/bin/cellframe-node-cli
+CLI="sudo -u cellframe /opt/cellframe-node/bin/cellframe-node-cli"
 
 systemctl is-active cellframe-node
 dpkg-query -W -f='${Version}\n' cellframe-node
@@ -189,7 +220,9 @@ grep -aE "Ledger snapshot|NET_LOAD|Backbone.state|NET_STATE_ONLINE|full scan|res
   rest of the network has enough active validators to keep producing blocks.
 - Prefer `mv` backups over `rm` until the node is verified healthy.
 - Do not delete wallet keys, certificates, node configuration, or the whole
-  GlobalDB directory as part of a cache reset.
+  GlobalDB directory as part of a cache reset. GlobalDB carries penalties,
+  mempool, orders and cluster state; see the GlobalDB section in the recovery
+  runbook if MDBX reports `storage full` / `MDBX_MAP_FULL`.
 - `ledger cache reset` without `-reload` takes effect only on the next start;
   remember to restart the service.
 - If the node is low on RAM, check swap and `/tmp` usage before restarting

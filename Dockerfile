@@ -1,18 +1,21 @@
 # syntax=docker/dockerfile:1
-# Cellframe Node — DEPLOY image. Contains NO sources: binaries are expected
-# prebuilt (by Dockerfile.build) in docker-artifacts/, plus the runtime data
-# shipped with the package (dist/, dist/etc).
+# Cellframe Node — DEPLOY/runtime image. Contains NO sources: binaries are
+# expected prebuilt (by Dockerfile.build) in docker-artifacts/{bin,python-lib},
+# plus the runtime data shipped with the package (dist/, dist/etc).
 #
-# Flow:
-#   1) docker build -t cellframe-node-builder -f Dockerfile.build .
-#      docker run --rm -v "$PWD:/src" -v "$PWD/docker-artifacts:/out" cellframe-node-builder
+# Official image: demlabs-cellframe/cellframe-node (Docker Hub).
+#
+# Local flow:
+#   1) docker run --rm -v "$PWD:/src" -v "$PWD/docker-artifacts:/out" \
+#          -e BUILDER_UID=$(id -u) -e BUILDER_GID=$(id -g) cellframe-node-builder:trixie
 #   2) docker build -t cellframe-node:local .
 #   3) docker run -d --name cellframe-node -p 127.0.0.1:12345:12345 cellframe-node:local
 #
 # Environment knobs (docker/entrypoint.sh): CELLFRAME_NETWORKS (Backbone),
 # CELLFRAME_NODE_ROLE (full), CELLFRAME_DEBUG_MODE (false).
 
-FROM debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
+ARG RUNTIME_BASE_IMAGE=debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
+FROM ${RUNTIME_BASE_IMAGE}
 
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
         libmagic1 libmagic-mgc libjson-c5 libffi8 libsqlite3-0 libssl3 libcurl4 \

@@ -70,12 +70,13 @@ if [ "${RUN_NODE:-0}" = "1" ]; then
 fi
 
 # Assemble the deploy-image payload (see Dockerfile): prebuilt binaries plus
-# the python runtime, laid out exactly as the deploy Dockerfile COPYs them.
-mkdir -p "$OUT/artifacts/bin" "$OUT/artifacts/python-lib"
+# the python runtime, laid out exactly as the deploy Dockerfile COPYs them
+# (docker-artifacts/{bin,python-lib}).
+mkdir -p "$OUT/bin" "$OUT/python-lib"
 cp -f "$BUILD_DIR/cellframe-node" "$BUILD_DIR/cellframe-node-cli" \
       "$BUILD_DIR/cellframe-node-tool" "$BUILD_DIR/conftool/cellframe-node-config" \
-      "$OUT/artifacts/bin/" 2>/dev/null || true
-cp -a "$BUILD_DIR/_deps/cpythonstatic-src/lib/." "$OUT/artifacts/python-lib/" 2>/dev/null || true
+      "$OUT/bin/" 2>/dev/null || true
+cp -a "$BUILD_DIR/_deps/cpythonstatic-src/lib/." "$OUT/python-lib/" 2>/dev/null || true
 
 # Hand the artifacts back to the host user.
 if [ -n "${BUILDER_UID:-}" ] && [ -n "${BUILDER_GID:-}" ]; then

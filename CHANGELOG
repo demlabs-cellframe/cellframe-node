@@ -1,3 +1,95 @@
+## Cellframe-node [5.8-47]
+
+### Fixed
+
+- **Ledger snapshot saves are now atomic against concurrent block
+  application.** The save captures the chain tip before dumping transactions,
+  balances, wallets and service sections, and discards the attempt if the live
+  tip moved before the header anchor is written. Previously a block applied
+  between the dumps left a mixed state under a newer anchor, which could
+  diverge balances after a restart. The `blocks_index` section is omitted if
+  it cannot reach the captured tip (the snapshot is never re-anchored at a
+  lower block), the tip comparison is a single validated number+hash check,
+  and a block appearing after an empty-chain capture is treated as a state
+  move instead of falling back to the live tip.
+- **`node add` can bootstrap without an authorized root list.** If GlobalDB has
+  no authorized root nodes (or none answer), the request now falls back to the
+  configured `permanent_nodes_hosts`, `seed_nodes_hosts` and `bootstrap_hosts`.
+  Node-list records are size-validated before deserialization, malformed
+  entries are skipped instead of dereferenced, `node add -addr` supports
+  `-host`/`-ipv4`/`-ipv6` (and reports a clear error when no host is given),
+  and HTTP errors wake the waiter immediately. Each attempt uses its own
+  request context, freed after the callback completed; a timed-out attempt is
+  marked abandoned and the late callback frees it, and the legacy
+  `a_sync=false` path waits for the callback (no timeout or async
+  use-after-free).
+- **Rules are gated by consensus version only; `legacy_5_7_mode` is removed.**
+  The separate `[esbocs] legacy_5_7_mode` switch and all of its config plumbing
+  are gone. Consensus version `0`/`1` (no version decree) is the pre-decree,
+  5.7-compatible era; **consensus version 2+** is the single boundary that
+  activates the corrected checks at its decree activation height (committee
+  metadata, active-stake signers, reward cap, strict sums/voting/HAL checks,
+  directive LIFT/72h penalty). Before version 2, an accepted `START_SYNC` from
+  an inactive delegated validator removes its penalty GlobalDB record and
+  reactivates its stake entry automatically, and a validator session may start
+  with an inactive delegated stake; the auto-lift turns off automatically when
+  the v2 era takes effect. All version-gated checks are declared in the shared
+  rule table `dap_chain_protocol.h` with their introduction version and queried
+  through `dap_chain_esbocs_rule_in_force_at()` /
+  `dap_chain_net_protocol_rule_in_force_at()`.
+- **Consensus versioning correctness and coverage:** block verification
+  evaluates a timestamp-only decree against the block's own timestamp (not the
+  current chain time); the full version-era history is persisted in the
+  `esbocs_state` snapshot (backward compatible with old payloads via the
+  former reserved header word) so a restart does not collapse multiple version
+  boundaries into the latest scalar version; reverting a decree also clears a
+  scalar-only restored state. Added unit tests for the protocol rule table,
+  era resolver and each rule's pre-v2/v2 decision matrix, node-list record and
+  host-iterator and snapshot-tip helpers, plus an integration test covering
+  pre-decree vs height/timestamp activation, era persistence and malformed
+  node records against the real test net/GlobalDB. The ESBOCS version resolver
+  rejects non-ESBOCS chains without casting their private state, a NULL net
+  reports no active versioned rules, node-add host lengths are bounded to
+  `ext_host_len`, and the node-list autoclean callback validates the
+  `nodes.states` record size before parsing it.
+- **ESBOCS diagnostics:** `round skipped (9/5)` is split from the real quorum
+  failure (`local signer is not in this round's validators list, round
+  skipped`); `block autocollect status` names the missing piece
+  (`blocks-sign-cert` or `fee_addr`) instead of a generic cause; token TSD size
+  warnings print the payload size (not header+payload); the link manager's
+  "Net ID ... is not registered" flood is demoted to debug.
+- **Penalty DB notifier lifetime:** the ESBOCS penalty-group notifier now bumps
+  a process-wide generation consumed lazily by sessions instead of keeping a
+  raw session pointer, preventing use-after-free of a stopped/reloaded session
+  and keeping hash invalidation correct across sessions.
+
+### Changed
+
+- **Consensus versioning:** the pre-decree era and the corrected-check era are
+  selected solely by the `CONSENSUS_VERSION` decree through the shared
+  versioned-rule table (`dap_chain_protocol.h`): every check names its rule
+  and the table supplies the introduction version; callers query
+  `dap_chain_net_protocol_rule_in_force_at()` /
+  `dap_chain_esbocs_rule_in_force_at()`. The `legacy_5_7_mode` config key was
+  removed from the code and from the Backbone/KelVPN templates, and
+  `era_decision` no longer takes a separate mode argument. The reward cap now
+  uses the `REWARD_TIME_CAP` rule (plus its historical release-date bound),
+  and `esbocs consensus_version show` reports the rule version in force at the
+  current tip.
+- **Documentation:** README now recommends Docker as the primary deployment
+  method and documents Docker Hub, CLI trust (`sudo -u cellframe` vs root),
+  package flavours, GlobalDB `MDBX_MAP_FULL` limits, node publication/ROOT
+  authorization, `[blocks]`/`[dag-poa]` hard-accept lists, consensus era
+  behavior and hardware sizing; cache-reset and recovery runbooks were
+  expanded (GlobalDB recovery, stake/autocollect/penalty checks, upgrade and
+  rollback, symptom index).
+- **Docker build unified:** `Dockerfile.build`, `Dockerfile.build-bullseye` and
+  `Dockerfile.build-bullseye-arm64` are merged into one parameterized
+  `Dockerfile.build` (`BASE_IMAGE`, platform, CMake version); the builder now
+  writes `docker-artifacts/{bin,python-lib}` as documented, `docker-compose.yml`
+  defaults to the published image, and `.github/workflows/docker-image.yml`
+  builds and publishes `demlabs-cellframe/cellframe-node` to Docker Hub.
+
 ## Cellframe-node [5.8-46]
 
 ### Fixed

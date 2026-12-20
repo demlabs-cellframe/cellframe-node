@@ -1,19 +1,22 @@
 # Cellframe Node — single-container deployment.
 #
-# The deploy image contains no sources; build it after the builder produced
-# ./docker-artifacts (see README.docker.md):
-#   docker run --rm -v "$PWD:/src" -v "$PWD/docker-artifacts:/out" \
-#       -e BUILDER_UID=$(id -u) -e BUILDER_GID=$(id -g) cellframe-node-builder
-#   docker compose up -d --build
+# Recommended: use the published image from Docker Hub:
+#   docker compose up -d
 #
-# RPC: docker compose exec cellframe-node ./bin/cellframe-node-cli net list
+# Pin a version or another registry/image:
+#   CELLFRAME_IMAGE=demlabs-cellframe/cellframe-node:5.8-47 docker compose up -d
+#
+# Build from this checkout instead (after Dockerfile.build produced
+# ./docker-artifacts/{bin,python-lib}):
+#   docker build -t cellframe-node:local .
+#   CELLFRAME_IMAGE=cellframe-node:local docker compose up -d
+#
+# CLI:    docker compose exec -u cellframe cellframe-node ./bin/cellframe-node-cli net list
 # Health: curl http://127.0.0.1:12345/health
 services:
   cellframe-node:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: cellframe-node:local
+    image: ${CELLFRAME_IMAGE:-demlabs-cellframe/cellframe-node:latest}
+    pull_policy: ${CELLFRAME_PULL_POLICY:-missing}
     container_name: cellframe-node
     restart: unless-stopped
     environment:

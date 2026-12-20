@@ -1,36 +1,95 @@
 # syntax=docker/dockerfile:1
-# Cellframe Node — BUILD/DEV image. Sources are NOT baked in: mount the repo
-# at /src and an output dir at /out. Nothing in the source tree is written.
+# Cellframe Node — universal BUILD/DEV image.
 #
-#   docker build -t cellframe-node-builder -f Dockerfile.build .
+# One parameterized builder for every supported Debian userland and CPU
+# architecture. Sources are NOT baked in: mount the repo at /src and an output
+# dir at /out. Nothing in the source tree is written.
 #
-# Build (artifacts land in ./build-docker/dist-bin, chowned to you):
-#   docker run --rm -v "$PWD:/src" -v "$PWD/build-docker:/out" cellframe-node-builder
+# Debian 13 (trixie, default):
+#   docker build -t cellframe-node-builder:trixie -f Dockerfile.build .
+#
+# Debian 11 (bullseye, glibc 2.31 — binaries run on bullseye/bookworm/trixie):
+#   docker build --build-arg BASE_IMAGE=debian:bullseye \
+#       -t cellframe-node-builder:bullseye -f Dockerfile.build .
+#
+# arm64 (on an aarch64 host, or with qemu/binfmt registered on x86_64):
+#   docker build --platform linux/arm64 --build-arg BASE_IMAGE=debian:bullseye \
+#       -t cellframe-node-builder:bullseye-arm64 -f Dockerfile.build .
+#
+# Build (artifacts land in ./docker-artifacts/{build,bin,python-lib}, chowned to you):
+#   docker run --rm -v "$PWD:/src" -v "$PWD/docker-artifacts:/out" \
+#       -e BUILDER_UID=$(id -u) -e BUILDER_GID=$(id -g) cellframe-node-builder:trixie
 #
 # Build + run the sdk test suite:
-#   docker run --rm -v "$PWD:/src" -v "$PWD/build-docker:/out" -e BUILD_TESTS=1 cellframe-node-builder
+#   docker run --rm -v "$PWD:/src" -v "$PWD/docker-artifacts:/out" -e BUILD_TESTS=1 cellframe-node-builder:trixie
 #
-# Build + run the node in debug mode (config generated under ./build-docker/node-base,
+# Build + run the node in debug mode (config generated under ./docker-artifacts/node-base,
 # CLI/RPC published host-side as you wish):
-#   docker run --rm -it -v "$PWD:/src" -v "$PWD/build-docker:/out" -e RUN_NODE=1 \
-#       -p 127.0.0.1:12345:12345 cellframe-node-builder
+#   docker run --rm -it -v "$PWD:/src" -v "$PWD/docker-artifacts:/out" -e RUN_NODE=1 \
+#       -p 127.0.0.1:12345:12345 cellframe-node-builder:trixie
 #
 # Env: BUILD_TESTS=1 (configure with tests, run ctest), RUN_NODE=1 (debug node),
 #      BUILD_TYPE (RelWithDebInfo), BUILDER_UID/BUILDER_GID (chown of /out).
+#
+# Build args:
+#   BASE_IMAGE          Debian base image reference (default: pinned trixie).
+#   CMAKE_VERSION       CMake version downloaded on bullseye (default 3.29.6;
+#                       bullseye ships 3.18, libmdbx needs >= 3.19).
+#   CMAKE_ARCHIVE_URL   Explicit CMake tarball URL for an unusual architecture
+#                       or a local mirror; otherwise it is selected by
+#                       dpkg --print-architecture (amd64/aarch64/armv7l).
+#   INSTALL_GDB         Set to 0 to skip gdb (useful for small/emulated images).
 
-# Debian 13 (trixie) builder; override with --build-arg BASE_IMAGE=<ref> if
-# an older userland is ever needed (e.g. the pinned bookworm image).
 ARG BASE_IMAGE=debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5
 FROM ${BASE_IMAGE}
 
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-        dpkg-dev file
+ARG CMAKE_VERSION=3.29.6
+ARG CMAKE_ARCHIVE_URL=
+ARG INSTALL_GDB=1
 
-RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-        build-essential cmake libmagic-dev libsqlite3-dev libjson-c-dev libffi-dev \
-        libssl-dev libcurl4-openssl-dev libpq-dev file python3-dev git ca-certificates \
-        xsltproc curl tini procps net-tools gdb \
-    && rm -rf /var/lib/apt/lists/*
+# Bullseye lives on archive.debian.org now. Rewriting the sources inside the
+# image keeps the official debian:bullseye base usable directly; on trixie or
+# any newer base this step is a no-op.
+RUN set -eux; \
+    l_codename="$(. /etc/os-release && echo "${VERSION_CODENAME:-}")"; \
+    if [ "$l_codename" = "bullseye" ]; then \
+        if [ -f /etc/apt/sources.list ]; then \
+            sed -i 's|deb.debian.org|archive.debian.org|g; s|security.debian.org|archive.debian.org|g' /etc/apt/sources.list; \
+            sed -i '/bullseye-updates/d' /etc/apt/sources.list; \
+        fi; \
+        echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-valid-until; \
+    fi; \
+    apt-get update -qq; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+        dpkg-dev file build-essential cmake libmagic-dev libsqlite3-dev libjson-c-dev \
+        libffi-dev libssl-dev libcurl4-openssl-dev libpq-dev python3-dev git \
+        ca-certificates xsltproc curl tini procps net-tools; \
+    if [ "${INSTALL_GDB}" = "1" ]; then \
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gdb; \
+    fi; \
+    rm -rf /var/lib/apt/lists/*
+
+# bullseye ships CMake 3.18; libmdbx needs >= 3.19 to read VERSION.json.
+# Newer bases already carry a suitable CMake and keep their distro package.
+RUN set -eux; \
+    l_codename="$(. /etc/os-release && echo "${VERSION_CODENAME:-}")"; \
+    if [ "$l_codename" = "bullseye" ]; then \
+        l_url="${CMAKE_ARCHIVE_URL}"; \
+        if [ -z "$l_url" ]; then \
+            case "$(dpkg --print-architecture)" in \
+                amd64) l_arch=x86_64 ;; \
+                arm64) l_arch=aarch64 ;; \
+                armhf) l_arch=armv7l ;; \
+                *) echo "Unsupported bullseye architecture; pass CMAKE_ARCHIVE_URL" >&2; exit 1 ;; \
+            esac; \
+            l_url="https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-${l_arch}.tar.gz"; \
+        fi; \
+        curl -fsSL "$l_url" | tar -xz -C /opt; \
+        l_dir="$(find /opt -maxdepth 1 -type d -name 'cmake-*' | head -n 1)"; \
+        test -n "$l_dir"; \
+        for b in "$l_dir/bin/"*; do ln -sf "$b" /usr/local/bin/; done; \
+    fi; \
+    cmake --version | head -n 1
 
 COPY docker/build-entrypoint.sh /usr/local/bin/build-entrypoint.sh
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
