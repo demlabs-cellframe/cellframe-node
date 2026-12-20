@@ -1,3 +1,22 @@
+## Cellframe-node [5.8-48]
+
+### Fixed
+
+- **DAG-PoA round completion no longer crashes mapped chains.**
+  `dag round complete` called `dap_chain_cell_file_update()` after the accepted
+  event had already been appended by the atom-add path. The rewrite truncated
+  the mapped cell file in place while the DAG event table still held pointers
+  into its mmap, causing a crash on production-like `is_add_directly=false`
+  rounds. The redundant rewrite and index drop were removed; accepted events
+  remain in the canonical cell file and DAG index.
+- **Stage-env consensus and harness fixes:** legacy ESBocs mainchain now
+  renders zerochain as `consensus=dag_poa`/`[dag-poa]`, `is_add_directly=false`
+  is the default, all `auth_certs_number_verify=1` genesis overrides were
+  removed, phase2 scenario selection follows topology consensus/version,
+  squashfs snapshots/restores handle root-owned node data without sudo,
+  `--clean` removes every snapshot backend, and `clean.sh` stops the
+  `cellframe-stage` compose project containers.
+
 ## Cellframe-node [5.8-47]
 
 ### Fixed
