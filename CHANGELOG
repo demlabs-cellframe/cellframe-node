@@ -1,3 +1,25 @@
+## Cellframe-node [5.8-49]
+
+### Fixed
+
+- **armhf startup no longer dies with SIGBUS in network state reset.**
+  `dap_chain_net_t::pvt` was a byte flexible array starting at offset 300
+  (4 mod 8 on armhf), while the private block contains `_Atomic uint64_t`
+  sync counters. ARMv7 compiles those atomics as `ldrexd`/`strexd`, which
+  raise SIGBUS on a non-8-byte-aligned address. The flexible array is now
+  8-byte aligned and guarded by a `_Static_assert`.
+- **Certificate files are portable between 32-bit and 64-bit builds.**
+  `dap_cert_file_hdr_t::ts_last_used` was `time_t`, so 64-bit-built `.dcert`
+  files had a 49-byte header while armhf expected 45 bytes and misparsed the
+  public key (crashing startup). The serialized timestamp is now a fixed
+  `uint64_t`; the loader still accepts legacy 45-byte headers created by
+  older armhf binaries, such as an existing `var/lib/ca/node-addr.dcert`.
+- **armhf package now installs `pycfhelpers` offline.** The wheel directory
+  was missing its `base58>=2.0.0` dependency; a universal
+  `base58-2.2.0-py3-none-any.whl` is now shipped in `dist/share/wheels`.
+- **pip root warning suppressed during package install.** `postinst` passes
+  `--root-user-action=ignore` to the bundled pip.
+
 ## Cellframe-node [5.8-48]
 
 ### Fixed

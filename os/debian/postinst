@@ -140,7 +140,7 @@ install_python_packages() {
                 # them from PyPI while the node may be firewalled, and the file
                 # order (requests before urllib3) makes it reach out even when the
                 # wheels are right there. --find-links satisfies them locally.
-                if "$PYTHON_PIP" install --no-index --find-links "$DAP_PREFIX/share/wheels" "$wheel_file" --force-reinstall 2>&1; then
+                if "$PYTHON_PIP" install --no-index --find-links "$DAP_PREFIX/share/wheels" "$wheel_file" --force-reinstall --root-user-action=ignore 2>&1; then
                     echo "[+] Successfully installed: $wheel_name"
                     installed_count=$((installed_count + 1))
                 else
@@ -158,7 +158,7 @@ install_python_packages() {
         echo "[*] Verifying installed packages..."
         
         # Check pycfhelpers
-        if "$PYTHON_BIN" -c "import pycfhelpers; print(f'pycfhelpers version: {pycfhelpers.__version__}')" 2>/dev/null; then
+        if "$PYTHON_BIN" -c "import pycfhelpers; print(f'pycfhelpers version: {getattr(pycfhelpers, \"__version__\", \"unknown\")}')" 2>/dev/null; then
             echo "[+] pycfhelpers package verified and version shown"
         else
             echo "[!] Warning: pycfhelpers import failed"
@@ -166,7 +166,7 @@ install_python_packages() {
         fi
         
         # Check pycftools
-        if "$PYTHON_BIN" -c "import pycftools; print(f'pycftools version: {pycftools.__version__}')" 2>/dev/null; then
+        if "$PYTHON_BIN" -c "import pycftools; print(f'pycftools version: {getattr(pycftools, \"__version__\", \"unknown\")}')" 2>/dev/null; then
             echo "[+] pycftools package verified and version shown"
         else
             echo "[!] Warning: pycftools import failed"
