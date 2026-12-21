@@ -35,6 +35,7 @@
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <sys/resource.h>
+#include <stdatomic.h>
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
@@ -96,6 +97,7 @@
 //#include "dap_chain_bridge_btc.h"
 
 #include "dap_chain_net.h"
+#include "json_object.h"
 #include "dap_chain_net_srv.h"
 #include "dap_chain_net_srv_geoip.h"
 
@@ -108,6 +110,7 @@
 #include "dap_chain_mempool.h"
 #include "dap_chain_node.h"
 #include "dap_chain_node_cli.h"
+#include "dap_cli_server.h"
 #include "dap_json_rpc.h"
 
 #include "dap_stream.h"
@@ -163,6 +166,62 @@ const char *dap_node_version() {
     return "CellframeNode, " DAP_VERSION ", " BUILD_TS ", " BUILD_HASH;
 }
 
+static bool s_embedded_mode = false;
+static char *s_embedded_overlay_path = NULL;
+#ifdef _WIN32
+static volatile bool s_embedded_stop_requested = false;
+static volatile bool s_embedded_ready = false;
+#else
+static atomic_bool s_embedded_stop_requested = false;
+static atomic_bool s_embedded_ready = false;
+#endif
+
+static void s_embedded_request_stop(void)
+{
+#ifdef _WIN32
+    s_embedded_stop_requested = true;
+#else
+    atomic_store(&s_embedded_stop_requested, true);
+#endif
+}
+
+static bool s_embedded_stop_is_requested(void)
+{
+#ifdef _WIN32
+    return s_embedded_stop_requested;
+#else
+    return atomic_load(&s_embedded_stop_requested);
+#endif
+}
+
+static void s_embedded_set_ready(bool a_ready)
+{
+#ifdef _WIN32
+    s_embedded_ready = a_ready;
+#else
+    atomic_store(&s_embedded_ready, a_ready);
+#endif
+}
+
+static bool s_embedded_is_ready(void)
+{
+#ifdef _WIN32
+    return s_embedded_ready;
+#else
+    return atomic_load(&s_embedded_ready);
+#endif
+}
+
+static void s_embedded_reset_state(void)
+{
+#ifdef _WIN32
+    s_embedded_stop_requested = false;
+#else
+    atomic_store(&s_embedded_stop_requested, false);
+#endif
+    s_embedded_set_ready(false);
+}
+
 void set_global_sys_dir(const char *dir)
 {
     g_sys_dir_path = dap_strdup(dir);
@@ -170,7 +229,7 @@ void set_global_sys_dir(const char *dir)
 
 int main( int argc, const char **argv )
 {
-    if ( argv[1] && !dap_strcmp("-version", argv[1]) )
+    if ( argc > 1 && argv[1] && !dap_strcmp("-version", argv[1]) )
         return printf("%s\n", dap_node_version()), 0;
 
     // Private-by-default file creation (wallets/certs/keys live in var/lib)
@@ -267,6 +326,12 @@ int main( int argc, const char **argv )
 
     if (!( g_config = dap_config_open(dap_get_appname()) ))
         return log_it( L_CRITICAL,"Can't open general config %s.cfg", dap_get_appname() ), DAP_DELETE(g_sys_dir_path), -5;
+    if (s_embedded_mode && s_embedded_overlay_path && *s_embedded_overlay_path) {
+        if (dap_config_load_overlay(g_config, s_embedded_overlay_path) == 0)
+            log_it(L_NOTICE, "Embedded config overlay applied: %s", s_embedded_overlay_path);
+        else
+            log_it(L_WARNING, "Can't apply embedded config overlay: %s", s_embedded_overlay_path);
+    }
 #ifndef DAP_OS_WINDOWS
     char l_default_dir[MAX_PATH + 1];
     snprintf(l_default_dir, MAX_PATH + 1, "%s/tmp", g_sys_dir_path);
@@ -459,7 +524,8 @@ int main( int argc, const char **argv )
         log_it(L_ERROR, "Can't pre-init vpn service");
     }
 #   endif
-    if (sig_unix_handler_init(dap_config_get_item_str_default(g_config,
+    if (!s_embedded_mode &&
+        sig_unix_handler_init(dap_config_get_item_str_default(g_config,
                                                               "resources",
                                                               "pid_path",
                                                               "/tmp")) != 0) {
@@ -484,7 +550,11 @@ int main( int argc, const char **argv )
         return -61;
     }
 
-    bool l_plugins_enabled = dap_config_get_item_bool_default(g_config, "plugins", "enabled", false);
+    bool l_plugins_enabled = !s_embedded_mode &&
+        dap_config_get_item_bool_default(g_config, "plugins", "enabled", false);
+    if (s_embedded_mode) {
+        log_it(L_NOTICE, "Plugins are disabled in embedded mode");
+    }
     if (l_plugins_enabled) {
 #ifdef DAP_OS_WINDOWS
         char * l_plugins_path_default = dap_strdup_printf("%s/var/lib/plugins/", g_sys_dir_path);
@@ -629,11 +699,29 @@ int main( int argc, const char **argv )
 #endif
     }
     dap_chain_net_try_online_all();
-    rc = dap_events_wait();
+    if (s_embedded_stop_is_requested()) {
+        rc = 0;
+    } else {
+        if (s_embedded_mode) {
+            s_embedded_set_ready(true);
+        }
+        rc = dap_events_wait();
+        if (s_embedded_mode) {
+            s_embedded_set_ready(false);
+        }
+    }
     log_it(L_INFO, "Server loop stopped with return code %d", rc);
     // First thing on shutdown: the module deinit chain below may take seconds
     // (or stall), and the ledger work since the last periodic save would be lost.
     dap_chain_net_snapshot_save_all();
+    if (s_embedded_mode) {
+        // The full deinit chain is not safe yet: plugin and cluster teardown
+        // dereference already released state. Embedded hosts own the process
+        // and release the remaining resources by terminating it after the
+        // snapshots are durable.
+        log_it(L_NOTICE, "Embedded runtime stopped after snapshot save");
+        return 0;
+    }
     // Deinit modules
 
 //failure:
@@ -668,6 +756,71 @@ int main( int argc, const char **argv )
     DAP_DEL_Z(l_plugins_path_override);
 
     return rc * 10;
+}
+
+static int s_run_embedded(const char *system_dir, const char *overlay_path)
+{
+    if (!system_dir || !*system_dir)
+        return -1;
+    s_embedded_mode = true;
+    s_embedded_reset_state();
+    if (s_embedded_overlay_path) {
+        DAP_DELETE(s_embedded_overlay_path);
+        s_embedded_overlay_path = NULL;
+    }
+    if (overlay_path && *overlay_path) {
+        s_embedded_overlay_path = dap_strdup(overlay_path);
+    }
+    set_global_sys_dir(system_dir);
+    const char *l_argv[] = { NODE_NAME, NULL };
+    return main(1, l_argv);
+}
+
+int cellframe_node_run_embedded(const char *system_dir)
+{
+    return s_run_embedded(system_dir, NULL);
+}
+
+int cellframe_node_run_embedded_with_overlay(const char *system_dir, const char *overlay_path)
+{
+    return s_run_embedded(system_dir, overlay_path);
+}
+
+int cellframe_node_request_stop(void)
+{
+    s_embedded_request_stop();
+    dap_events_stop_all();
+    return 0;
+}
+
+int cellframe_node_is_ready(void)
+{
+    return s_embedded_is_ready() ? 1 : 0;
+}
+
+char *cellframe_node_networks_json(void)
+{
+    if (!s_embedded_is_ready())
+        return NULL;
+    struct json_object *l_json = dap_chain_nets_info_json_collect(1);
+    if (!l_json)
+        return NULL;
+    const char *l_raw = json_object_get_string(l_json);
+    char *l_result = l_raw ? dap_strdup(l_raw) : NULL;
+    json_object_put(l_json);
+    return l_result;
+}
+
+char *cellframe_node_cli_commands_json(void)
+{
+    if (!s_embedded_is_ready())
+        return NULL;
+    return dap_cli_server_cmd_list_json(NULL, true);
+}
+
+void cellframe_node_free_string(char *a_string)
+{
+    DAP_DELETE(a_string);
 }
 
 static struct option long_options[] = {

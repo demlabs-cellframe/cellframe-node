@@ -343,12 +343,22 @@ set( NODE_TOOL_SOURCES
 
 if(UNIX)
   if(ANDROID)
+    enable_language(CXX)
     add_library(${PROJECT_NAME} SHARED
         ${NODE_SOURCES}
         ${NODE_CLI_SOURCES}
         ${NODE_TOOL_SOURCES}
     )
     add_subdirectory(sources/android)
+    add_library(cellframe-node-runtime-jni SHARED
+        sources/android/node_runtime_jni.cpp
+    )
+    target_link_libraries(cellframe-node-runtime-jni
+        cellframe-node
+        cellframe-node-config
+        android
+        log
+    )
 
   else()
     add_executable(${PROJECT_NAME} ${NODE_SOURCES})

@@ -133,11 +133,17 @@ Java_com_cellframe_node_NodeService_nodeMainNative(
         JNIEnv* env,
         jobject  instance , jstring system_dir)
 {
-    set_global_sys_dir(jstring2string(env,system_dir).c_str());
+    std::string l_sys_dir = jstring2string(env, system_dir);
     dap_notify_data_set_user_callback(notifycallback);
-    int res= main(0,0);
+    int res = cellframe_node_run_embedded(l_sys_dir.c_str());
     Java_com_cellframe_node_NodeService_clearNotifyListenerNativeCallbacks(env, instance);
     return res;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_cellframe_node_NodeService_requestStopNative(JNIEnv*, jobject)
+{
+    cellframe_node_request_stop();
 }
 
 
@@ -186,7 +192,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_cellframe_node_NodeService_clic
     }
     args.push_back(0);
 
-    char * cli_answer = dap_cli_exec(args.size(),&args[0]);
+    char * cli_answer = dap_cli_exec(args.size(), &args[0], 1);
     int reslen = strlen(cli_answer);
     jbyteArray arr = env->NewByteArray(reslen);
     env->SetByteArrayRegion(arr,0,reslen, (jbyte*)cli_answer);
@@ -210,7 +216,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_com_cellframe_node_NodeService_clic
     }
     args.push_back(0);
 
-    char * cli_answer = dap_cli_exec(args.size(),&args[0]);
+    char * cli_answer = dap_cli_exec(args.size(), &args[0], 1);
     int reslen = strlen(cli_answer);
     jbyteArray arr = env->NewByteArray(reslen);
     env->SetByteArrayRegion(arr,0,reslen, (jbyte*)cli_answer);

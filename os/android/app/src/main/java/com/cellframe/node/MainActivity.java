@@ -95,8 +95,7 @@ public class MainActivity extends AppCompatActivity {
                 try {
                     processUserInput(textView.getText().toString());
                 } catch (RemoteException e) {
-                    addLogLine(e.getMessage());
-
+                    addLogLine(e.toString());
                 }
                 textView.setText("");
             }

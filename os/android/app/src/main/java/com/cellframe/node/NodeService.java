@@ -9,11 +9,13 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.PowerManager;
@@ -45,6 +47,7 @@ NodeService extends Service {
     }
 
     private native int nodeMainNative(String sys_dir);
+    private native void requestStopNative();
     private native int initConfigs(String base_path, String setup_file_path);
     private native int configure(String base_path, String commad);
     private native void setNotifyListenerNativeCallback(NJINotifyListener JNIListener);
@@ -55,7 +58,8 @@ NodeService extends Service {
 
 
     private  PowerManager.WakeLock wakeLock = null;
-    private boolean isServiceStarted = false;
+    private volatile boolean isServiceStarted = false;
+    private volatile boolean stopRequested = false;
     private String TAG = "cellframe.node.service";
     Thread nodeThread =  null;
 
@@ -81,13 +85,28 @@ NodeService extends Service {
                         }
                     }
                 });
-                nodeMain();
-                isServiceStarted = false;
+                try {
+                    nodeMain();
+                } finally {
+                    isServiceStarted = false;
+                    if (stopRequested) {
+                        Handler handler = new Handler(Looper.getMainLooper());
+                        handler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                stopForeground(true);
+                                stopSelf();
+                                android.os.Process.killProcess(android.os.Process.myPid());
+                            }
+                        }, 500);
+                    }
+                }
             }
         });
 
-        nodeThread.start();
+        stopRequested = false;
         isServiceStarted = true;
+        nodeThread.start();
     }
     private final INodeServiceInterface.Stub binder = new INodeServiceInterface.Stub() {
 
@@ -101,15 +120,16 @@ NodeService extends Service {
         public boolean stopNode() throws RemoteException {
             Log.d(TAG, "Call stop");
             if (nodeThread == null || !isServiceStarted) return true;
-            nodeThread.interrupt();
-            Log.d(TAG, "interrupting");
+            stopRequested = true;
+            requestStopNative();
             try {
-                nodeThread.join();
-                Log.d(TAG, "waiting");
+                nodeThread.join(15000);
             } catch (InterruptedException e) {
-                throw new RuntimeException(e);
+                Thread.currentThread().interrupt();
+                return false;
             }
-            return true;
+            Log.d(TAG, "Node stop requested, thread alive: " + nodeThread.isAlive());
+            return !nodeThread.isAlive();
         }
 
         @Override
@@ -178,7 +198,7 @@ NodeService extends Service {
     boolean setNotFirstStart(Context ctx){
         SharedPreferences sharedPref = ctx.getSharedPreferences("cfnservice", Context.MODE_PRIVATE);
         SharedPreferences.Editor editor = sharedPref.edit();
-        editor.putBoolean("first_start", true);
+        editor.putBoolean("first_start", false);
         editor.apply();
         return true;
     }
@@ -207,14 +227,22 @@ NodeService extends Service {
         super.onCreate();
         Log.d(TAG, "The service has been created".toUpperCase());
         Toast.makeText(this, "Service created", Toast.LENGTH_SHORT).show();
-        copyAssetsAndCreateConfigs(!isFirstStart(this));
+        copyAssetsAndCreateConfigs(isFirstStart(this));
         setNotFirstStart(this);
-        startForeground(1, createNotification());
+        Notification notification = createNotification();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(1, notification);
+        }
         //initConfigs("lol");
     }
 
     @Override
     public void onDestroy() {
+        if (nodeThread != null && nodeThread.isAlive()) {
+            requestStopNative();
+        }
         stopService();
         Log.d(TAG,"The service has been destroyed".toUpperCase());
         Toast.makeText(this, "Service destroyed", Toast.LENGTH_SHORT).show();
@@ -236,6 +264,16 @@ NodeService extends Service {
             }
         } catch (IOException e) {
             throw new RuntimeException(e);
+        }
+        String[] runtimeDirs = {
+                "/var/run", "/var/log", "/var/lib/wallet", "/var/lib/ca",
+                "/var/lib/global_db", "/var/lib/network", "/var/lib/plugins", "/tmp"
+        };
+        for (String dir : runtimeDirs) {
+            File target = new File(getNodeWorkingDir() + dir);
+            if (!target.exists() && !target.mkdirs()) {
+                throw new RuntimeException("Can't create node directory " + target);
+            }
         }
         Log.i(TAG, "Asking conftool to setup configuration...");
         initConfigs(getNodeWorkingDir(),getNodeWorkingDir() + "/share/default.setup");
