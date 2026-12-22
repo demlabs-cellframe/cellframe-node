@@ -1,3 +1,24 @@
+## Cellframe-node [5.8-50]
+
+### Added
+
+- **Embedded Android node runtime and control hooks.** The Android app can
+  start/stop the embedded node runtime with a per-network configuration
+  overlay (`feature/node-control-runtime`); the node reports its effective
+  runtime role for that overlay.
+- **Per-network configuration overlays.** Network configuration can be
+  overridden per runtime/Android deployment without editing the shipped
+  network files.
+
+### Changed
+
+- **Cell mmap windows are configurable and memory-aware.** The loader volume
+  and lazy body-read grid used hard-coded 256 MiB / 64 MiB mappings. On hosts
+  with 4 GiB RAM or less they now default to 32 MiB; larger hosts keep the
+  previous defaults. `[ledger] mapped_window_mb=<32..1024 power of two>`
+  overrides the window size explicitly (invalid values log a warning and fall
+  back to the automatic size).
+
 ## Cellframe-node [5.8-49]
 
 ### Fixed
