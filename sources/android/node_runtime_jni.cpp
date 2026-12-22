@@ -93,6 +93,21 @@ Java_com_cellframe_node_runtime_NodeRuntime_runWithOverlay(
         path.c_str(), overlay.empty() ? nullptr : overlay.c_str());
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_com_cellframe_node_runtime_NodeRuntime_runWithOverlays(
+    JNIEnv* env, jclass, jstring system_dir, jstring overlay_path, jstring network_overlay_dir)
+{
+    const std::string path = to_string(env, system_dir);
+    if (path.empty())
+        return -1;
+    const std::string overlay = to_string(env, overlay_path);
+    const std::string network_overlay = to_string(env, network_overlay_dir);
+    return cellframe_node_run_embedded_with_overlays(
+        path.c_str(),
+        overlay.empty() ? nullptr : overlay.c_str(),
+        network_overlay.empty() ? nullptr : network_overlay.c_str());
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_cellframe_node_runtime_NodeRuntime_requestStop(JNIEnv*, jclass)
 {

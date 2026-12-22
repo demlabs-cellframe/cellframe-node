@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.cellframe.node"
-version = "0.1.0"
+version = "0.1.2"
 
 android {
     namespace = "com.cellframe.node.runtime"

@@ -20,6 +20,14 @@ public final class NodeRuntime {
      */
     public static native int runWithOverlay(String systemDirectory, String overlayPath);
 
+    /**
+     * Runs the node with a main config overlay and per-network overlays named
+     * &lt;network&gt;.cfg inside networkOverlayDirectory. Both paths stay outside the
+     * node config directory. Empty paths disable the corresponding overlay.
+     */
+    public static native int runWithOverlays(
+            String systemDirectory, String overlayPath, String networkOverlayDirectory);
+
     /** Wakes the node event loop and requests a snapshot-saving shutdown. */
     public static native void requestStop();
 

@@ -168,6 +168,7 @@ const char *dap_node_version() {
 
 static bool s_embedded_mode = false;
 static char *s_embedded_overlay_path = NULL;
+static char *s_embedded_network_overlay_dir = NULL;
 #ifdef _WIN32
 static volatile bool s_embedded_stop_requested = false;
 static volatile bool s_embedded_ready = false;
@@ -474,6 +475,11 @@ int main( int argc, const char **argv )
     // and the cache lock to be live already.
     dap_chain_wallet_cache_preinit();
 
+    if (s_embedded_mode && s_embedded_network_overlay_dir && *s_embedded_network_overlay_dir) {
+        dap_chain_net_set_config_overlay_dir(s_embedded_network_overlay_dir);
+        log_it(L_NOTICE, "Embedded network config overlay directory: %s", s_embedded_network_overlay_dir);
+    }
+
     if( dap_chain_net_init() ){
         log_it(L_CRITICAL,"Can't init dap chain network module");
         return -65;
@@ -758,7 +764,7 @@ int main( int argc, const char **argv )
     return rc * 10;
 }
 
-static int s_run_embedded(const char *system_dir, const char *overlay_path)
+static int s_run_embedded(const char *system_dir, const char *overlay_path, const char *network_overlay_dir)
 {
     if (!system_dir || !*system_dir)
         return -1;
@@ -771,6 +777,13 @@ static int s_run_embedded(const char *system_dir, const char *overlay_path)
     if (overlay_path && *overlay_path) {
         s_embedded_overlay_path = dap_strdup(overlay_path);
     }
+    if (s_embedded_network_overlay_dir) {
+        DAP_DELETE(s_embedded_network_overlay_dir);
+        s_embedded_network_overlay_dir = NULL;
+    }
+    if (network_overlay_dir && *network_overlay_dir) {
+        s_embedded_network_overlay_dir = dap_strdup(network_overlay_dir);
+    }
     set_global_sys_dir(system_dir);
     const char *l_argv[] = { NODE_NAME, NULL };
     return main(1, l_argv);
@@ -778,12 +791,18 @@ static int s_run_embedded(const char *system_dir, const char *overlay_path)
 
 int cellframe_node_run_embedded(const char *system_dir)
 {
-    return s_run_embedded(system_dir, NULL);
+    return s_run_embedded(system_dir, NULL, NULL);
 }
 
 int cellframe_node_run_embedded_with_overlay(const char *system_dir, const char *overlay_path)
 {
-    return s_run_embedded(system_dir, overlay_path);
+    return s_run_embedded(system_dir, overlay_path, NULL);
+}
+
+int cellframe_node_run_embedded_with_overlays(const char *system_dir, const char *overlay_path,
+                                              const char *network_overlay_dir)
+{
+    return s_run_embedded(system_dir, overlay_path, network_overlay_dir);
 }
 
 int cellframe_node_request_stop(void)

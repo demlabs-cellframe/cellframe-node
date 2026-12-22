@@ -15,6 +15,8 @@ void set_global_sys_dir(const char *dir);
  * must terminate it before starting another instance. */
 int cellframe_node_run_embedded(const char *system_dir);
 int cellframe_node_run_embedded_with_overlay(const char *system_dir, const char *overlay_path);
+int cellframe_node_run_embedded_with_overlays(const char *system_dir, const char *overlay_path,
+                                              const char *network_overlay_dir);
 int cellframe_node_request_stop(void);
 int cellframe_node_is_ready(void);
 char *cellframe_node_networks_json(void);
