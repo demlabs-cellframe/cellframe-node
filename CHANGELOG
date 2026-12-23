@@ -1,3 +1,33 @@
+## Cellframe-node [5.8-51]
+
+### Fixed
+
+- **A cell that cannot fit into the address space is refused at startup with a
+  clear message.** Mapped loading keeps every loader window mapped for the
+  cell's lifetime (the DAG event cache, the block cache and the ledger hold
+  pointers into them), so a cell file needs about its own size in virtual
+  address space. On a 32-bit build (~3 GiB of user VA) a multi-gigabyte
+  `zerochain` can never be loaded that way; the loader used to fail in the
+  middle of the index replay with a chain of misleading errors. It now probes
+  the estimated amount up front (no memory committed) and refuses the load with
+  `DAP_CHAIN_CELL_LOAD_NO_VA` and an explanation.
+- **A failed window mapping no longer corrupts the cell.** `mmap()` used to be
+  assigned to `a_cell->map` before its result was checked; after a failure
+  (out of address space) the fast-path window check and the reclaim `madvise()`
+  worked on `MAP_FAILED`, producing `Unable to reclaim the previous volume,
+  errno 22: Invalid argument` and then a bogus "bad atom size" (code -4)
+  instead of the real error. The new mapping is stored only after it succeeds,
+  the previous volume stays valid, and the error reports the offset, the window
+  size and `errno`.
+- **An index that covers the whole cell no longer forces a mapping at EOF,**
+  and a failure to map the cell at the index resume offset is logged with a
+  clear message instead of surfacing as an invalid atom length.
+- **DAG index replay reports an early stop:** stopping before the end of the
+  index (a failed window remap, a read error) now logs a warning with the
+  record number and reason, so a partial restore is visible in the log.
+- **Reclaiming a volume is skipped when no valid mapping is active** instead
+  of calling `madvise()` on an unset pointer.
+
 ## Cellframe-node [5.8-50]
 
 ### Added
